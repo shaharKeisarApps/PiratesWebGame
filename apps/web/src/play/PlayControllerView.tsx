@@ -1,0 +1,851 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  CAPTAIN_LIST,
+  CHAOS_CARDS,
+  HE_STRINGS,
+  PlayerPrivateState,
+  RESOURCE_LABELS_HE,
+  Resources,
+  ResourceType,
+  RoomSnapshot,
+  UPGRADE_COSTS,
+  VICTORY_INFAMY,
+  WORLD_RADIUS,
+} from '@corsairs/shared';
+import {
+  createGameSocket,
+  GameSocket,
+  getGlobalSessionToken,
+  getOrCreateSessionToken,
+} from '../net/socket';
+import {
+  Anchor,
+  Bot,
+  Castle,
+  Compass,
+  Crosshair,
+  Crown,
+  Flame,
+  Hammer,
+  Handshake,
+  Play,
+  RotateCcw,
+  Shield,
+  Skull,
+  Sparkles,
+  Wind,
+  Zap,
+} from 'lucide-react';
+
+type TabKey = 'nav' | 'build' | 'trade' | 'cards';
+
+function pulseHaptics(pattern: number | number[]) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // Ignore unsupported environments
+    }
+  }
+}
+
+export const PlayControllerView: React.FC = () => {
+  const socketRef = useRef<GameSocket | null>(null);
+  const initialRoom = useMemo(() => {
+    const p = new URLSearchParams(window.location.search);
+    return (p.get('room') || localStorage.getItem('corsairs_last_room') || '').toUpperCase();
+  }, []);
+
+  const [roomCodeInput, setRoomCodeInput] = useState(initialRoom);
+  const [nameInput, setNameInput] = useState(localStorage.getItem('corsairs_captain_name') || '');
+  const [joinedRoomCode, setJoinedRoomCode] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [privateState, setPrivateState] = useState<PlayerPrivateState | null>(null);
+  const [activeTab, setActiveTab] = useState<TabKey>('nav');
+  const [selectedTargetId, setSelectedTargetId] = useState<string>('');
+  const [tradePartnerId, setTradePartnerId] = useState<string>('');
+  const [offerRes, setOfferRes] = useState<ResourceType>('wood');
+  const [requestRes, setRequestRes] = useState<ResourceType>('gold');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const socket = createGameSocket();
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      // Auto-reconnect if player already joined this room previously
+      const savedRoom = localStorage.getItem('corsairs_last_room');
+      const savedName = localStorage.getItem('corsairs_captain_name');
+      const urlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
+      const targetRoom = urlRoom || savedRoom;
+      if (targetRoom && savedName && localStorage.getItem(`corsairs_session_${targetRoom}`)) {
+        const token = getOrCreateSessionToken(targetRoom);
+        socket.emit('player:join', { roomCode: targetRoom, name: savedName, sessionToken: token }, (res) => {
+          if (res.ok) setJoinedRoomCode(targetRoom);
+        });
+      }
+    });
+
+    socket.on('room:snapshot', (snap) => setSnapshot(snap));
+    socket.on('player:private', (priv) => setPrivateState(priv));
+    socket.on('haptic:pulse', (pattern) => pulseHaptics(pattern));
+    socket.on('room:error', (msg) => {
+      pulseHaptics([60, 40, 60]);
+      setErrorMsg(msg);
+      setTimeout(() => setErrorMsg(''), 3000);
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+
+  // Auto-open Chaos Cards tab when Bullet-Time Interrupt triggers!
+  useEffect(() => {
+    if (snapshot?.phase === 'INTERRUPT_BULLET_TIME') {
+      setActiveTab('cards');
+    }
+  }, [snapshot?.phase]);
+
+  const handleJoinRoom = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = roomCodeInput.trim().toUpperCase();
+    const name = nameInput.trim() || 'קפטן אמיץ';
+    if (code.length < 4) {
+      setErrorMsg('הזינו קוד חדר בן 4 אותיות מהטלוויזיה.');
+      return;
+    }
+    localStorage.setItem('corsairs_captain_name', name);
+    localStorage.setItem('corsairs_last_room', code);
+    const token = getOrCreateSessionToken(code);
+    socketRef.current?.emit('player:join', { roomCode: code, name, sessionToken: token }, (res) => {
+      if (res.ok) {
+        pulseHaptics([50, 30, 80]);
+        setJoinedRoomCode(code);
+      } else {
+        setErrorMsg(res.error ?? 'לא ניתן להצטרף לחדר.');
+      }
+    });
+  };
+
+  const handleCreateRoom = () => {
+    const name = nameInput.trim() || 'קפטן מייסד';
+    localStorage.setItem('corsairs_captain_name', name);
+    const token = getGlobalSessionToken();
+    socketRef.current?.emit('player:create_room', { name, sessionToken: token }, (res) => {
+      if (res.ok && res.roomCode) {
+        localStorage.setItem('corsairs_last_room', res.roomCode);
+        localStorage.setItem(`corsairs_session_${res.roomCode}`, token);
+        pulseHaptics([70, 40, 120]);
+        setJoinedRoomCode(res.roomCode);
+      } else {
+        setErrorMsg(res.error ?? 'שגיאה ביצירת חדר.');
+      }
+    });
+  };
+
+  const me = snapshot?.players.find((p) => p.id === privateState?.playerId);
+  const myShip = snapshot?.ships.find((s) => s.playerId === privateState?.playerId);
+  const rivals = (snapshot?.players ?? []).filter((p) => p.id !== privateState?.playerId);
+  const myIslands = (snapshot?.islands ?? []).filter((i) => i.ownerId === privateState?.playerId);
+
+  const handleRadarTap = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1; // -1..1
+    const nz = ((e.clientY - rect.top) / rect.height) * 2 - 1; // -1..1
+    const wx = nx * WORLD_RADIUS;
+    const wz = nz * WORLD_RADIUS;
+    pulseHaptics(25);
+    socketRef.current?.emit('ship:set_waypoint', { x: wx, z: wz });
+  };
+
+  // === JOIN / CREATE SCREEN ===
+  if (!joinedRoomCode || !snapshot || !me) {
+    return (
+      <div
+        className="min-h-[100dvh] w-full bg-[radial-gradient(circle_at_top,#0f3b5c_0%,#051624_70%)] flex flex-col items-center justify-center p-5 text-[#f8f1dc]"
+        dir="rtl"
+      >
+        <div className="w-full max-w-sm rounded-3xl border border-amber-400/35 bg-slate-950/85 p-6 shadow-2xl backdrop-blur-xl">
+          <div className="flex items-center justify-center gap-2.5 mb-2">
+            <Anchor className="w-8 h-8 text-amber-400" />
+            <h1 className="font-display text-3xl font-black text-amber-100">
+              {HE_STRINGS.GAME_TITLE}
+            </h1>
+          </div>
+          <p className="text-center text-xs text-cyan-200/90 mb-5">
+            שלט ספינה לנייד • התחברו לטלוויזיה או פתחו חדר חדש כמנהלים
+          </p>
+
+          {errorMsg && (
+            <div className="mb-4 rounded-xl border border-red-400/40 bg-red-950/80 px-3 py-2 text-center text-xs font-bold text-red-200">
+              {errorMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleJoinRoom} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-bold text-amber-200 mb-1">שם הקפטן שלך</label>
+              <input
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="למשל: קפטן שחור-זקן"
+                maxLength={18}
+                className="w-full rounded-2xl border border-white/15 bg-slate-900 px-4 py-3 text-base font-bold text-white outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-cyan-200 mb-1">קוד חדר מהטלוויזיה</label>
+              <input
+                value={roomCodeInput}
+                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                placeholder="ABCD"
+                maxLength={4}
+                dir="ltr"
+                className="w-full rounded-2xl border border-white/15 bg-slate-900 px-4 py-3 text-center font-mono text-2xl font-black tracking-[0.28em] text-amber-300 outline-none focus:border-cyan-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 py-3.5 text-base font-black text-slate-950 shadow-xl active:scale-95 transition cursor-pointer"
+            >
+              הצטרף לחדר והפלג!
+            </button>
+          </form>
+
+          <div className="my-4 flex items-center gap-2 text-xs text-slate-400">
+            <div className="h-px flex-1 bg-white/10" />
+            <span>או</span>
+            <div className="h-px flex-1 bg-white/10" />
+          </div>
+
+          <button
+            onClick={handleCreateRoom}
+            className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-400/40 bg-cyan-950/60 py-3 text-sm font-bold text-cyan-100 hover:bg-cyan-900/70 active:scale-95 transition cursor-pointer"
+          >
+            <Crown className="w-4 h-4 text-amber-300" />
+            צור חדר חדש (הפוך למנהל אוטומטי)
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isBulletTime = snapshot.phase === 'INTERRUPT_BULLET_TIME' && snapshot.interrupt;
+
+  return (
+    <div
+      className="h-[100dvh] w-full flex flex-col bg-[#061826] text-[#f8f1dc] overflow-hidden select-none"
+      dir="rtl"
+    >
+      {/* Top Captain Status & Resource Bar */}
+      <header className="shrink-0 border-b border-white/10 bg-slate-950/90 px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-3.5 h-3.5 rounded-full shrink-0 ring-2 ring-white/40"
+              style={{ backgroundColor: me.factionColor }}
+            />
+            <span className="font-black text-sm text-white truncate">{me.name}</span>
+            {me.isAdmin && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                <Crown className="w-3 h-3" /> מנהל
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-xs font-black">
+            <span className="rounded-lg bg-slate-800 px-2 py-0.5 font-mono text-cyan-300">
+              {snapshot.roomCode}
+            </span>
+            <span className="rounded-lg bg-amber-500/20 px-2 py-0.5 text-amber-300">
+              🏆 {me.infamy}/{VICTORY_INFAMY}
+            </span>
+          </div>
+        </div>
+
+        {/* Ship HP & 4 Resources Strip */}
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px] font-bold">
+          <div className="flex items-center gap-1.5 flex-1">
+            <span className="text-red-300">❤️ {Math.round(myShip?.hp ?? 100)}</span>
+            <div className="h-2 flex-1 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-l from-emerald-400 to-lime-500 transition-all"
+                style={{
+                  width: `${Math.max(0, Math.min(100, ((myShip?.hp ?? 100) / (myShip?.maxHp ?? 100)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-slate-200">
+            <span>🪵{me.resources.wood}</span>
+            <span>⚙️{me.resources.iron}</span>
+            <span>🥃{me.resources.rum}</span>
+            <span className="text-amber-300">🪙{me.resources.gold}</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Error Banner */}
+      {errorMsg && (
+        <div className="shrink-0 bg-red-900/90 px-3 py-1.5 text-center text-xs font-bold text-red-100">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Bullet-Time Urgent Interrupt Banner */}
+      {isBulletTime && snapshot.interrupt && (
+        <div className="shrink-0 bg-gradient-to-l from-red-900 via-amber-800 to-red-900 px-3 py-2 border-b border-amber-400/60 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Zap className="w-5 h-5 text-amber-300 animate-bounce shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-black text-amber-200 truncate">
+                {snapshot.interrupt.headlineHe} ({snapshot.interrupt.timeRemaining.toFixed(1)}s)
+              </div>
+              <div className="text-[11px] text-white/90 truncate">{snapshot.interrupt.subtitleHe}</div>
+            </div>
+          </div>
+          <button
+            onClick={() => socketRef.current?.emit('interrupt:pass')}
+            className="shrink-0 rounded-xl bg-slate-950/80 border border-white/25 px-3 py-1.5 text-xs font-bold text-white active:scale-95 cursor-pointer"
+          >
+            המשך
+          </button>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-y-auto p-3 space-y-3">
+        {/* === LOBBY ADMIN & CAPTAIN PICKER CARD === */}
+        {snapshot.phase === 'LOBBY' && (
+          <div className="rounded-2xl border border-amber-400/35 bg-slate-900/85 p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-amber-300">
+                לובי חדר {snapshot.roomCode} • ספינת האימונים פעילה על הטלוויזיה!
+              </span>
+              <span className="text-xs text-cyan-300 font-bold">{snapshot.players.length}/6 שחקנים</span>
+            </div>
+
+            {me.isAdmin && (
+              <div className="space-y-2 border-t border-white/10 pt-2.5">
+                <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+                  <Crown className="w-4 h-4" /> שליטת מנהל החדר (אוטומטי)
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    onClick={() =>
+                      socketRef.current?.emit('admin:set_expansions', {
+                        captainsEnabled: !snapshot.expansions.captainsEnabled,
+                      })
+                    }
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                      snapshot.expansions.captainsEnabled
+                        ? 'border-purple-400 bg-purple-950/70 text-purple-100'
+                        : 'border-white/15 bg-white/5 text-slate-300'
+                    }`}
+                  >
+                    <span>הרחבה בסיסית: קפטנים אגדיים</span>
+                    <span>{snapshot.expansions.captainsEnabled ? 'פעיל ✓' : 'כבוי'}</span>
+                  </button>
+
+                  <button
+                    onClick={() =>
+                      socketRef.current?.emit('admin:set_expansions', {
+                        chaosDeckEnabled: !snapshot.expansions.chaosDeckEnabled,
+                      })
+                    }
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                      snapshot.expansions.chaosDeckEnabled
+                        ? 'border-fuchsia-400 bg-fuchsia-950/70 text-fuchsia-100'
+                        : 'border-white/15 bg-white/5 text-slate-300'
+                    }`}
+                  >
+                    <span>תוספת מתקדמת: כאוס מוחלט (קראקן)</span>
+                    <span>{snapshot.expansions.chaosDeckEnabled ? 'פעיל ✓' : 'כבוי'}</span>
+                  </button>
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    onClick={() => socketRef.current?.emit('admin:start_match')}
+                    disabled={snapshot.players.length < 2}
+                    className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 py-2.5 text-sm font-black text-slate-950 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    התחל משחק!
+                  </button>
+                  <button
+                    onClick={() => socketRef.current?.emit('admin:add_bot')}
+                    disabled={snapshot.players.length >= 6}
+                    className="flex items-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-950/60 px-3 py-2.5 text-xs font-bold text-cyan-200 cursor-pointer"
+                  >
+                    <Bot className="w-4 h-4" />
+                    +בוט
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Captain Selector when Extension 1 is enabled */}
+            {snapshot.expansions.captainsEnabled && (
+              <div className="border-t border-white/10 pt-2.5">
+                <div className="text-xs font-bold text-purple-300 mb-2">בחר קפטן אגדי:</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {CAPTAIN_LIST.map((cap) => {
+                    const selected = me.captainId === cap.id;
+                    return (
+                      <button
+                        key={cap.id}
+                        onClick={() => {
+                          pulseHaptics(30);
+                          socketRef.current?.emit('player:select_captain', { captainId: cap.id });
+                        }}
+                        className={`rounded-xl border p-2 text-right transition cursor-pointer ${
+                          selected
+                            ? 'border-amber-400 bg-amber-950/60 text-white'
+                            : 'border-white/10 bg-slate-950/70 text-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-black">{cap.nameHe}</div>
+                        <div className="text-[10px] opacity-80 leading-tight mt-0.5">{cap.perkHe}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* === TAB 1: LIVE MINI-RADAR & BROADSIDE CONTROLS === */}
+        {activeTab === 'nav' && (
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-cyan-400/30 bg-slate-950/90 p-2.5">
+              <div className="flex items-center justify-between text-xs text-cyan-200 mb-1.5 px-1">
+                <span className="font-bold">מכ״ם ימי חי — גע בכל נקודה להפלגה</span>
+                <span className="text-[11px] text-amber-300">
+                  {myShip?.downwindBoost ? '💨 רוח גבית +25%!' : '🧭 נווט עם הרוח'}
+                </span>
+              </div>
+
+              <svg
+                viewBox={`-${WORLD_RADIUS} -${WORLD_RADIUS} ${WORLD_RADIUS * 2} ${WORLD_RADIUS * 2}`}
+                onPointerDown={handleRadarTap}
+                style={{ touchAction: 'none' }}
+                className="w-full max-w-[330px] aspect-square mx-auto rounded-full border-2 border-cyan-400/40 bg-[radial-gradient(circle,#0b4c6f_0%,#041b2d_78%)] shadow-inner cursor-crosshair"
+              >
+                {/* Radar rings */}
+                <circle cx={0} cy={0} r={WORLD_RADIUS * 0.35} fill="none" stroke="rgba(34,211,238,0.16)" strokeWidth={1.2} />
+                <circle cx={0} cy={0} r={WORLD_RADIUS * 0.7} fill="none" stroke="rgba(34,211,238,0.16)" strokeWidth={1.2} />
+
+                {/* Islands */}
+                {snapshot.islands.map((isl) => (
+                  <g key={isl.id}>
+                    {isl.blockadedBy && (
+                      <circle
+                        cx={isl.x}
+                        cy={isl.z}
+                        r={isl.radius + 5}
+                        fill="none"
+                        stroke="#ef4444"
+                        strokeWidth={2}
+                        strokeDasharray="4 3"
+                      />
+                    )}
+                    <circle
+                      cx={isl.x}
+                      cy={isl.z}
+                      r={isl.radius}
+                      fill={isl.ownerColor ?? '#64748b'}
+                      fillOpacity={0.78}
+                      stroke="#ebd294"
+                      strokeWidth={isl.upgrades.wallLevel > 0 ? 3 : 1.5}
+                    />
+                  </g>
+                ))}
+
+                {/* Loot Crates */}
+                {snapshot.lootCrates.map((cr) => (
+                  <rect
+                    key={cr.id}
+                    x={cr.x - 2.5}
+                    y={cr.z - 2.5}
+                    width={5}
+                    height={5}
+                    fill="#fbbf24"
+                  />
+                ))}
+
+                {/* My Waypoint Line & Pin */}
+                {myShip?.targetWaypoint && (
+                  <>
+                    <line
+                      x1={myShip.x}
+                      y1={myShip.z}
+                      x2={myShip.targetWaypoint.x}
+                      y2={myShip.targetWaypoint.z}
+                      stroke="#22d3ee"
+                      strokeWidth={1.6}
+                      strokeDasharray="4 3"
+                    />
+                    <circle
+                      cx={myShip.targetWaypoint.x}
+                      cy={myShip.targetWaypoint.z}
+                      r={4}
+                      fill="none"
+                      stroke="#22d3ee"
+                      strokeWidth={2}
+                    />
+                  </>
+                )}
+
+                {/* All Ships */}
+                {snapshot.ships.map((s) => {
+                  const isMe = s.playerId === me.id;
+                  return (
+                    <g key={s.id} transform={`translate(${s.x}, ${s.z})`}>
+                      <circle
+                        r={isMe ? 5.5 : 4.2}
+                        fill={s.factionColor}
+                        stroke={isMe ? '#ffffff' : '#0f172a'}
+                        strokeWidth={isMe ? 2.2 : 1.2}
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+
+            {/* Tactile Combat & Helm Buttons */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                onClick={() => {
+                  pulseHaptics([70, 30, 50]);
+                  socketRef.current?.emit('ship:fire_broadside', { side: 'auto' });
+                }}
+                className="col-span-3 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-red-600 to-orange-500 py-4 text-lg font-black text-white shadow-xl active:scale-95 transition cursor-pointer"
+              >
+                <Flame className="w-6 h-6" />
+                אש תותחים! (מטח אוטומטי)
+              </button>
+
+              <button
+                onClick={() => {
+                  pulseHaptics(35);
+                  socketRef.current?.emit('ship:toggle_anchor');
+                }}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-black active:scale-95 cursor-pointer ${
+                  myShip?.anchored
+                    ? 'border-amber-400 bg-amber-950/80 text-amber-200'
+                    : 'border-white/15 bg-slate-900 text-slate-200'
+                }`}
+              >
+                <Anchor className="w-4 h-4" />
+                {myShip?.anchored ? 'הרם עוגן' : 'הטל עוגן'}
+              </button>
+
+              <button
+                onClick={() => {
+                  pulseHaptics([40, 20, 70]);
+                  socketRef.current?.emit('ship:sprint');
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-950/70 py-3 text-xs font-black text-cyan-100 active:scale-95 cursor-pointer"
+              >
+                <Wind className="w-4 h-4" />
+                האצת רום (5)
+              </button>
+
+              <button
+                onClick={() => {
+                  pulseHaptics(35);
+                  socketRef.current?.emit('ship:fire_broadside', { side: 'port' });
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-red-400/30 bg-red-950/60 py-3 text-xs font-black text-red-200 active:scale-95 cursor-pointer"
+              >
+                <Crosshair className="w-4 h-4" />
+                ירי דופן
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* === TAB 2: IKARIAM ISLAND BUILDING & FORTIFICATIONS === */}
+        {activeTab === 'build' && (
+          <div className="space-y-2.5">
+            {myIslands.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900/60 p-6 text-center text-sm text-slate-300">
+                עדיין אין לך איים! הפלג ליד אי פנוי במכ״ם כדי לכבוש אותו ולבנות חומות ומגדלי תותחים.
+              </div>
+            ) : (
+              myIslands.map((isl) => (
+                <div
+                  key={isl.id}
+                  className="rounded-2xl border border-emerald-400/30 bg-slate-900/85 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="font-black text-sm text-white">{isl.name}</div>
+                    <span className="rounded-lg bg-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-300">
+                      משאב: {RESOURCE_LABELS_HE[isl.resourceType]}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['wall', 'חומת אבן', isl.upgrades.wallLevel, Shield],
+                        ['tower', 'מגדל תותחים', isl.upgrades.towerLevel, Castle],
+                        ['port', 'נמל ומנסרה', isl.upgrades.portLevel, Hammer],
+                      ] as const
+                    ).map(([kind, label, lvl, Icon]) => {
+                      const c = UPGRADE_COSTS[kind];
+                      return (
+                        <button
+                          key={kind}
+                          disabled={lvl >= 2 || snapshot.phase !== 'PLAYING'}
+                          onClick={() => {
+                            pulseHaptics([50, 30, 70]);
+                            socketRef.current?.emit('island:upgrade', {
+                              islandId: isl.id,
+                              upgrade: kind,
+                            });
+                          }}
+                          className="rounded-xl border border-white/15 bg-slate-950/90 p-2 text-center hover:border-amber-400/60 disabled:opacity-40 active:scale-95 cursor-pointer"
+                        >
+                          <Icon className="w-4 h-4 mx-auto text-amber-300 mb-1" />
+                          <div className="text-[11px] font-black text-white">{label}</div>
+                          <div className="text-[10px] text-cyan-300">רמה {lvl}/2</div>
+                          <div className="text-[9px] text-slate-400 mt-0.5">
+                            🪵{c.wood} ⚙️{c.iron} 🪙{c.gold}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* === TAB 3: TORTUGA TRADING === */}
+        {activeTab === 'trade' && (
+          <div className="space-y-3">
+            {/* Incoming Trade Offers */}
+            {(privateState?.pendingIncomingTrades ?? []).map((tr) => (
+              <div
+                key={tr.id}
+                className="rounded-2xl border-2 border-amber-400 bg-amber-950/50 p-3.5 space-y-2"
+              >
+                <div className="text-xs font-black text-amber-200">
+                  הצעת סחר נכנסת מ-{tr.fromPlayerName}!
+                </div>
+                <div className="text-xs text-white">
+                  תקבל: {Object.entries(tr.offer).map(([k, v]) => `${v} ${RESOURCE_LABELS_HE[k as ResourceType]}`).join(', ')}
+                  {' • '}
+                  תיתן: {Object.entries(tr.request).map(([k, v]) => `${v} ${RESOURCE_LABELS_HE[k as ResourceType]}`).join(', ')}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => socketRef.current?.emit('trade:respond', { tradeId: tr.id, accept: true })}
+                    className="flex-1 rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950 cursor-pointer"
+                  >
+                    קבל עסקה (טורטוגה)
+                  </button>
+                  <button
+                    onClick={() => socketRef.current?.emit('trade:respond', { tradeId: tr.id, accept: false })}
+                    className="flex-1 rounded-xl bg-red-900/80 py-2 text-xs font-bold text-red-100 cursor-pointer"
+                  >
+                    דחה
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {/* Propose Trade Form */}
+            <div className="rounded-2xl border border-white/15 bg-slate-900/85 p-3.5 space-y-3">
+              <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+                <Handshake className="w-4 h-4" /> שלח הצעת סחר בטורטוגה (20 תמורת 20)
+              </div>
+              <select
+                value={tradePartnerId || rivals[0]?.id || ''}
+                onChange={(e) => setTradePartnerId(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs font-bold text-white"
+              >
+                {rivals.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">אני מציע (20):</label>
+                  <select
+                    value={offerRes}
+                    onChange={(e) => setOfferRes(e.target.value as ResourceType)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                  >
+                    {(['wood', 'iron', 'rum', 'gold'] as ResourceType[]).map((rt) => (
+                      <option key={rt} value={rt}>
+                        {RESOURCE_LABELS_HE[rt]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">אני מבקש (20):</label>
+                  <select
+                    value={requestRes}
+                    onChange={(e) => setRequestRes(e.target.value as ResourceType)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                  >
+                    {(['wood', 'iron', 'rum', 'gold'] as ResourceType[]).map((rt) => (
+                      <option key={rt} value={rt}>
+                        {RESOURCE_LABELS_HE[rt]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                disabled={rivals.length === 0 || snapshot.phase !== 'PLAYING'}
+                onClick={() => {
+                  const target = tradePartnerId || rivals[0]?.id;
+                  if (!target) return;
+                  pulseHaptics(40);
+                  socketRef.current?.emit('trade:propose', {
+                    toPlayerId: target,
+                    offer: { [offerRes]: 20 } as Partial<Resources>,
+                    request: { [requestRes]: 20 } as Partial<Resources>,
+                  });
+                }}
+                className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-black text-slate-950 disabled:opacity-40 cursor-pointer"
+              >
+                שלח הצעת סחר!
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* === TAB 4: MOTION SPRING-PHYSICS CHAOS CARD HAND === */}
+        {activeTab === 'cards' && (
+          <div className="space-y-3">
+            {rivals.length > 0 && (
+              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2">
+                <span className="text-xs font-bold text-slate-300 shrink-0">יעד לחבלה:</span>
+                <select
+                  value={selectedTargetId || rivals[0]?.id || ''}
+                  onChange={(e) => setSelectedTargetId(e.target.value)}
+                  className="flex-1 bg-transparent text-xs font-black text-amber-300 outline-none"
+                >
+                  {rivals.map((r) => (
+                    <option key={r.id} value={r.id} className="bg-slate-950 text-white">
+                      {r.name} (🏆{r.infamy})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <AnimatePresence>
+              {(privateState?.hand ?? []).length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900/60 p-6 text-center text-xs text-slate-300">
+                  היד שלך ריקה! בתחילת כל מחזור של 60 שניות תקבל קלף כאוס חדש.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {(privateState?.hand ?? []).map((inst) => {
+                    const card = CHAOS_CARDS[inst.cardId];
+                    return (
+                      <motion.div
+                        key={inst.instanceId}
+                        layout
+                        initial={{ y: 24, opacity: 0, scale: 0.94 }}
+                        animate={{ y: 0, opacity: 1, scale: 1 }}
+                        exit={{ y: -30, opacity: 0, scale: 0.85 }}
+                        transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                        className="rounded-2xl border-2 bg-slate-950/90 p-3.5 shadow-xl"
+                        style={{ borderColor: card.accentColor }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-base font-black text-white flex items-center gap-1.5">
+                              {card.isExpansion && <Skull className="w-4 h-4 text-fuchsia-400" />}
+                              {card.nameHe}
+                            </div>
+                            <p className="text-xs text-slate-200 mt-0.5">{card.descriptionHe}</p>
+                            <p className="text-[11px] text-amber-300/80 italic mt-1">{card.flavorHe}</p>
+                          </div>
+                          <button
+                            onClick={() => {
+                              pulseHaptics([80, 40, 120]);
+                              socketRef.current?.emit('card:play', {
+                                instanceId: inst.instanceId,
+                                targetPlayerId: selectedTargetId || rivals[0]?.id,
+                              });
+                            }}
+                            className="shrink-0 rounded-xl px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-lg active:scale-90 transition cursor-pointer"
+                            style={{ backgroundColor: card.accentColor }}
+                          >
+                            השלך!
+                          </button>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* Victory Reset for Admin */}
+        {snapshot.phase === 'VICTORY' && me.isAdmin && (
+          <button
+            onClick={() => socketRef.current?.emit('admin:reset_room')}
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3 text-sm font-black text-slate-950 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            התחל משחק חדש מהנייד
+          </button>
+        )}
+      </main>
+
+      {/* Bottom 4-Tab Mobile Navigation Drawer */}
+      <nav className="shrink-0 grid grid-cols-4 border-t border-white/15 bg-slate-950/95 px-1 py-1.5">
+        {(
+          [
+            ['nav', 'ניווט וקרב', Compass],
+            ['build', 'בנייה ושדרוג', Hammer],
+            ['trade', 'טורטוגה', Handshake],
+            ['cards', `כאוס (${privateState?.hand.length ?? 0})`, Sparkles],
+          ] as const
+        ).map(([key, label, Icon]) => {
+          const active = activeTab === key;
+          const highlightInterrupt = key === 'cards' && isBulletTime;
+          return (
+            <button
+              key={key}
+              onClick={() => setActiveTab(key)}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                highlightInterrupt
+                  ? 'bg-amber-500 text-slate-950 animate-pulse'
+                  : active
+                    ? 'bg-cyan-950/90 text-cyan-200'
+                    : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};

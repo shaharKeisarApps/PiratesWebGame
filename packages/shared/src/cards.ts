@@ -1,0 +1,123 @@
+import { ChaosCardDef, ChaosCardId } from './types.js';
+
+export const CHAOS_CARDS: Record<ChaosCardId, ChaosCardDef> = {
+  // === 6 Base Chaos Cards ===
+  wet_gunpowder: {
+    id: 'wet_gunpowder',
+    nameHe: 'אבק שריפה רטוב',
+    descriptionHe: 'מחליש את מטח התותחים של יריב ב-50% למשך 15 שניות',
+    flavorHe: '״מי השאיר את החבית פתוחה בגשם?!״',
+    contexts: ['combat', 'siege', 'any'],
+    isExpansion: false,
+    accentColor: '#38bdf8',
+    icon: 'droplets',
+  },
+  rum_reinforcement: {
+    id: 'rum_reinforcement',
+    nameHe: 'תגבורת רום',
+    descriptionHe: 'מעניק לספינה שלך +45% נזק וריפוי +25 חיים מיד!',
+    flavorHe: '״לחיים, מלח! יורים ישר יותר כשמתנדנדים!״',
+    contexts: ['combat', 'siege', 'any'],
+    isExpansion: false,
+    accentColor: '#f59e0b',
+    icon: 'flame',
+  },
+  tailwind: {
+    id: 'tailwind',
+    nameHe: 'רוח גבית',
+    descriptionHe: 'פרץ מהירות +55% למשך 10 שניות וביטול עוגן',
+    flavorHe: '״למתוח מפרשים — אנחנו טסים על המים!״',
+    contexts: ['combat', 'siege', 'trade', 'any'],
+    isExpansion: false,
+    accentColor: '#22d3ee',
+    icon: 'wind',
+  },
+  royal_tax: {
+    id: 'royal_tax',
+    nameHe: 'מס מלכותי',
+    descriptionHe: 'גובה 25 זהב ו-15 עץ מהקפטן העשיר ביותר ומעביר אליך',
+    flavorHe: '״בשם הכתר... טוב, בשם הארנק שלי.״',
+    contexts: ['trade', 'combat', 'any'],
+    isExpansion: false,
+    accentColor: '#eab308',
+    icon: 'coins',
+  },
+  smuggler_ambush: {
+    id: 'smuggler_ambush',
+    nameHe: 'מארב מבריחים',
+    descriptionHe: 'מנחית מטח פתע של 28 נזק ישיר על ספינת יריב!',
+    flavorHe: '״היינו פה מאחורי הסלע כל הזמן!״',
+    contexts: ['combat', 'siege', 'trade', 'any'],
+    isExpansion: false,
+    accentColor: '#f97316',
+    icon: 'crosshair',
+  },
+  neptune_blessing: {
+    id: 'neptune_blessing',
+    nameHe: 'ברכת נפטון',
+    descriptionHe: 'מגן ימי חוסם 70% נזק למשך 12 שניות + ריפוי +20 חיים',
+    flavorHe: '״הים שומר על בניו האהובים.״',
+    contexts: ['combat', 'siege', 'any'],
+    isExpansion: false,
+    accentColor: '#10b981',
+    icon: 'shield',
+  },
+
+  // === 4 Advanced Chaos Expansion Cards (Stacks on top of Captains Expansion) ===
+  hungry_kraken: {
+    id: 'hungry_kraken',
+    nameHe: 'קראקן רעב',
+    descriptionHe: 'מזמן זרועות קראקן תלת-ממדיות לתוך הקרב! מכה 32 נזק בכל הספינות באזור',
+    flavorHe: '״המצולות התעוררו... והן רעבות לעץ אלון!״',
+    contexts: ['combat', 'siege', 'any'],
+    isExpansion: true,
+    accentColor: '#c026d3',
+    icon: 'skull',
+  },
+  sea_sickness: {
+    id: 'sea_sickness',
+    nameHe: 'מחלת ים',
+    descriptionHe: 'מקלל ספינת יריב ל-20 שניות: -30% עוצמת קרב ואיטיות',
+    flavorHe: '״ירוק זה צבע יפה, רק לא על הפנים של התותחן.״',
+    contexts: ['combat', 'siege', 'any'],
+    isExpansion: true,
+    accentColor: '#84cc16',
+    icon: 'biohazard',
+  },
+  barrel_swap: {
+    id: 'barrel_swap',
+    nameHe: 'חילופי חביות',
+    descriptionHe: 'מחבל בעסקת סחר! הופך את הזהב של היריב לחביות חול ריקות וגונב 20 זהב',
+    flavorHe: '״ביקשת זהב? קיבלת חול איכותי מטורטוגה!״',
+    contexts: ['trade', 'any'],
+    isExpansion: true,
+    accentColor: '#fb7185',
+    icon: 'shuffle',
+  },
+  fake_treasure_map: {
+    id: 'fake_treasure_map',
+    nameHe: 'מפת אוצר מזויפת',
+    descriptionHe: 'חוטף את ההגה של ספינת יריב ומסיט אותה ישירות אל סערת הים ל-8 שניות!',
+    flavorHe: '״ה-X מסמן... אה, אופס, זו מערבולת!״',
+    contexts: ['combat', 'siege', 'trade', 'any'],
+    isExpansion: true,
+    accentColor: '#a855f7',
+    icon: 'compass',
+  },
+};
+
+export const BASE_DECK_CARD_IDS: ChaosCardId[] = [
+  'wet_gunpowder',
+  'rum_reinforcement',
+  'tailwind',
+  'royal_tax',
+  'smuggler_ambush',
+  'neptune_blessing',
+];
+
+export const EXPANSION_CHAOS_CARD_IDS: ChaosCardId[] = [
+  'hungry_kraken',
+  'sea_sickness',
+  'barrel_swap',
+  'fake_treasure_map',
+];
