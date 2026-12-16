@@ -35,6 +35,8 @@ import {
   ServerToClientEvents,
   ShipState,
   TradeOfferState,
+  TURN_DURATION_SEC,
+  TurnActionsState,
   UPGRADE_COSTS,
   Vec2,
   VICTORY_INFAMY,
@@ -58,10 +60,16 @@ export class GameRoom {
   private io: Server<ClientToServerEvents, ServerToClientEvents>;
 
   private phase: RoomPhase = 'LOBBY';
+  private paused = false;
   private timeScale = 1.0;
   private elapsed = 0;
   private cycleTimer = CYCLE_DURATION_SEC;
   private cycleNumber = 1;
+  private turnPlayerId: string | null = null;
+  private turnTimer = TURN_DURATION_SEC;
+  private turnNumber = 1;
+  private turnsTakenInRound = 0;
+  private turnActions: TurnActionsState = { moved: false, builtOrTraded: false, fired: false };
   private duskFactor = 0.12;
   private wind: WindState = { angle: 0.45, speed: 1.0 };
 
@@ -367,6 +375,7 @@ export class GameRoom {
     }
 
     this.phase = 'PLAYING';
+    this.paused = false;
     this.timeScale = 1.0;
     this.cycleTimer = CYCLE_DURATION_SEC;
     this.cycleNumber = 1;
@@ -375,6 +384,13 @@ export class GameRoom {
     this.lootCrates = [];
     this.pendingTrades.clear();
     this.initArchipelago();
+
+    const firstPlayer = Array.from(this.players.values())[0] ?? null;
+    this.turnPlayerId = firstPlayer?.id ?? null;
+    this.turnTimer = TURN_DURATION_SEC;
+    this.turnNumber = 1;
+    this.turnsTakenInRound = 0;
+    this.turnActions = { moved: false, builtOrTraded: false, fired: false };
 
     let idx = 0;
     for (const p of this.players.values()) {
@@ -397,16 +413,25 @@ export class GameRoom {
 
     this.emitAudio('bell');
     this.broadcastHaptics([100, 50, 180]);
-    this.addLog('המפרשים הונפו! הקרב על 12 נקודות התהילה של הארכיפלג יוצא לדרך!', 'info');
+    this.addLog(
+      `המפרשים הונפו! היעד: ${VICTORY_INFAMY} נקודות תהילה. תור #1: ${firstPlayer?.name ?? ''}!`,
+      'info'
+    );
     this.broadcastSnapshot();
   }
 
   public resetRoom(socketId: string, allowTvHost = false) {
     if (!this.isAuthorizedAdmin(socketId, allowTvHost)) return;
     this.phase = 'LOBBY';
+    this.paused = false;
     this.timeScale = 1.0;
     this.winnerId = null;
     this.interrupt = null;
+    this.turnPlayerId = null;
+    this.turnTimer = TURN_DURATION_SEC;
+    this.turnNumber = 1;
+    this.turnsTakenInRound = 0;
+    this.turnActions = { moved: false, builtOrTraded: false, fired: false };
     this.kraken.active = false;
     this.lootCrates = [];
     this.pendingTrades.clear();
@@ -427,10 +452,73 @@ export class GameRoom {
     this.broadcastSnapshot();
   }
 
+  public togglePause(socketId: string, allowTvHost = false) {
+    if (this.phase !== 'PLAYING' && this.phase !== 'INTERRUPT_BULLET_TIME') return;
+    if (!this.isAuthorizedAdmin(socketId, allowTvHost)) return;
+    this.paused = !this.paused;
+    this.addLog(this.paused ? '⏸️ המשחק הושהה זמנית.' : '▶️ המשחק חודש!', 'info');
+    this.broadcastSnapshot();
+  }
+
+  public endTurn(socketId: string) {
+    if (this.phase !== 'PLAYING' || this.paused) return;
+    const p = this.getPlayerBySocket(socketId);
+    if (!p || p.id !== this.turnPlayerId) return;
+    this.advanceTurn();
+  }
+
+  private isPlayersTurn(p: InternalPlayer): boolean {
+    if (this.paused) {
+      if (p.socketId) this.io.to(p.socketId).emit('room:error', 'המשחק מושהה כרגע.');
+      return false;
+    }
+    if (this.phase === 'LOBBY') return true;
+    if (this.phase !== 'PLAYING') return false;
+    if (this.turnPlayerId && p.id !== this.turnPlayerId) {
+      const active = this.players.get(this.turnPlayerId);
+      if (p.socketId) {
+        this.io.to(p.socketId).emit('room:error', `המתן לתורך — כעת תורו של ${active?.name ?? 'קפטן אחר'}.`);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  private advanceTurn() {
+    const ids = Array.from(this.players.keys());
+    if (ids.length === 0) return;
+
+    const currentIdx = this.turnPlayerId ? ids.indexOf(this.turnPlayerId) : -1;
+    const nextIdx = (currentIdx + 1) % ids.length;
+    const nextId = ids[nextIdx];
+    const nextPlayer = this.players.get(nextId);
+
+    this.turnPlayerId = nextId;
+    this.turnTimer = TURN_DURATION_SEC;
+    this.turnNumber += 1;
+    this.turnActions = { moved: false, builtOrTraded: false, fired: false };
+    this.turnsTakenInRound += 1;
+
+    if (this.turnsTakenInRound >= ids.length) {
+      this.turnsTakenInRound = 0;
+      this.cycleNumber += 1;
+      this.runResourceCycle();
+    }
+
+    if (nextPlayer) {
+      this.emitAudio('bell');
+      if (nextPlayer.socketId) {
+        this.io.to(nextPlayer.socketId).emit('haptic:pulse', [80, 40, 120]);
+      }
+      this.addLog(`🎯 תור #${this.turnNumber}: כעת תורו של ${nextPlayer.name}!`, 'info');
+    }
+    this.broadcastSnapshot();
+  }
+
   // === Ship Actions ===
   public setWaypoint(socketId: string, wp: Vec2) {
     const p = this.getPlayerBySocket(socketId);
-    if (!p) return;
+    if (!p || !this.isPlayersTurn(p)) return;
     const ship = this.ships.get(p.id);
     if (!ship || ship.sinking || ship.stormHijackTimer > 0) return;
 
@@ -438,11 +526,12 @@ export class GameRoom {
     const clampedZ = Math.max(-WORLD_RADIUS, Math.min(WORLD_RADIUS, wp.z));
     ship.targetWaypoint = { x: clampedX, z: clampedZ };
     ship.anchored = false;
+    if (this.phase === 'PLAYING') this.turnActions.moved = true;
   }
 
   public toggleAnchor(socketId: string) {
     const p = this.getPlayerBySocket(socketId);
-    if (!p) return;
+    if (!p || !this.isPlayersTurn(p)) return;
     const ship = this.ships.get(p.id);
     if (!ship || ship.sinking) return;
     ship.anchored = !ship.anchored;
@@ -451,14 +540,17 @@ export class GameRoom {
 
   public triggerSprint(socketId: string) {
     const p = this.getPlayerBySocket(socketId);
-    if (!p) return;
+    if (!p || !this.isPlayersTurn(p)) return;
     const ship = this.ships.get(p.id);
     if (!ship || ship.sinking || ship.sprintTimer > 0) return;
     if (this.phase === 'PLAYING' && p.resources.rum < 5) {
       if (p.socketId) this.io.to(p.socketId).emit('room:error', 'אין מספיק רום להאצה (נדרש 5 רום)!');
       return;
     }
-    if (this.phase === 'PLAYING') p.resources.rum -= 5;
+    if (this.phase === 'PLAYING') {
+      p.resources.rum -= 5;
+      this.turnActions.moved = true;
+    }
     ship.sprintTimer = 4.5;
     ship.anchored = false;
     if (p.socketId) this.io.to(p.socketId).emit('haptic:pulse', [50, 30, 90]);
@@ -466,7 +558,8 @@ export class GameRoom {
 
   public fireBroadside(socketId: string, side: 'auto' | 'port' | 'starboard') {
     const p = this.getPlayerBySocket(socketId);
-    if (!p) return;
+    if (!p || !this.isPlayersTurn(p)) return;
+    if (this.phase === 'PLAYING') this.turnActions.fired = true;
     this.executeBroadsideForPlayer(p, side);
   }
 
@@ -716,7 +809,7 @@ export class GameRoom {
   public upgradeIsland(socketId: string, islandId: string, upgrade: 'wall' | 'tower' | 'port') {
     if (this.phase !== 'PLAYING') return;
     const p = this.getPlayerBySocket(socketId);
-    if (!p) return;
+    if (!p || !this.isPlayersTurn(p)) return;
     const isl = this.islands.find((i) => i.id === islandId);
     if (!isl || isl.ownerId !== p.id) {
       if (p.socketId) this.io.to(p.socketId).emit('room:error', 'ניתן לשדרג רק איים שבשליטתך!');
@@ -758,6 +851,7 @@ export class GameRoom {
     p.resources.rum -= cost.rum;
     p.resources.gold -= cost.gold;
     p.upgradesBuilt += 1;
+    this.turnActions.builtOrTraded = true;
 
     let labelHe: string = HE_STRINGS.UPGRADE_PORT;
     if (upgrade === 'wall') {
@@ -779,7 +873,7 @@ export class GameRoom {
       id: `build-${Date.now()}`,
       kind: 'build_dust',
       fromX: isl.x,
-      fromY: 2,
+      fromY: 1,
       fromZ: isl.z,
       toX: isl.x,
       toY: 3,
@@ -803,6 +897,7 @@ export class GameRoom {
     const from = this.getPlayerBySocket(socketId);
     const to = this.players.get(toPlayerId);
     if (!from || !to || from.id === to.id) return;
+    if (!this.isPlayersTurn(from)) return;
 
     const cleanOffer = this.sanitizeResourceBundle(offer);
     const cleanRequest = this.sanitizeResourceBundle(request);
@@ -822,6 +917,7 @@ export class GameRoom {
       createdAt: this.elapsed,
     };
     this.pendingTrades.set(trade.id, trade);
+    this.turnActions.builtOrTraded = true;
     this.sendPrivateState(to);
     if (to.socketId) this.io.to(to.socketId).emit('haptic:pulse', [80, 40, 80]);
     this.addLog(`${from.name} שלח הצעת סחר בטורטוגה אל ${to.name}.`, 'info');
@@ -1176,6 +1272,12 @@ export class GameRoom {
 
   // === Main 20Hz Simulation Tick ===
   private tick(rawDt: number) {
+    if (this.paused) {
+      this.snapshotCounter++;
+      this.broadcastSnapshot();
+      return;
+    }
+
     if (this.phase === 'INTERRUPT_BULLET_TIME' && this.interrupt) {
       this.interrupt.timeRemaining -= rawDt;
       // Bots may play a chaos card during Bullet-Time!
@@ -1202,13 +1304,12 @@ export class GameRoom {
       if (this.kraken.timer <= 0) this.kraken.active = false;
     }
 
-    // 60-Second Resource & Event Cycle (during PLAYING)
+    // Active Captain Turn Timer (during PLAYING)
     if (this.phase === 'PLAYING') {
-      this.cycleTimer -= dt;
-      if (this.cycleTimer <= 0) {
-        this.cycleTimer = CYCLE_DURATION_SEC;
-        this.cycleNumber += 1;
-        this.runResourceCycle();
+      this.turnTimer -= dt;
+      this.cycleTimer = this.turnTimer;
+      if (this.turnTimer <= 0) {
+        this.advanceTurn();
       }
     }
 
@@ -1509,10 +1610,10 @@ export class GameRoom {
 
   private updateBots(dt: number) {
     for (const p of this.players.values()) {
-      if (!p.isBot) continue;
+      if (!p.isBot || p.id !== this.turnPlayerId) continue;
       p.botDecisionTimer -= dt;
       if (p.botDecisionTimer > 0) continue;
-      p.botDecisionTimer = 2.4 + Math.random() * 1.6;
+      p.botDecisionTimer = 2.0 + Math.random() * 1.2;
 
       const ship = this.ships.get(p.id);
       if (!ship || ship.sinking) continue;
@@ -1527,6 +1628,7 @@ export class GameRoom {
         ownedIsl.upgrades.wallLevel = 1;
         ownedIsl.wallHp = 100;
         ownedIsl.maxWallHp = 100;
+        this.turnActions.builtOrTraded = true;
         this.recomputeTitlesAndInfamy();
       }
 
@@ -1534,14 +1636,22 @@ export class GameRoom {
       const neutral = this.islands.find((i) => !i.ownerId);
       if (neutral) {
         ship.targetWaypoint = { x: neutral.x + neutral.radius + 6, z: neutral.z };
+        this.turnActions.moved = true;
       } else {
         const enemy = Array.from(this.ships.values()).find((s) => s.playerId !== p.id && !s.sinking);
         if (enemy) {
           ship.targetWaypoint = { x: enemy.x + 12, z: enemy.z + 12 };
+          this.turnActions.moved = true;
           if (Math.hypot(enemy.x - ship.x, enemy.z - ship.z) < 38) {
+            this.turnActions.fired = true;
             this.executeBroadsideForPlayer(p, 'auto');
           }
         }
+      }
+
+      if (this.turnTimer < TURN_DURATION_SEC - 5.0) {
+        this.advanceTurn();
+        break;
       }
     }
   }
@@ -1751,10 +1861,15 @@ export class GameRoom {
     return {
       roomCode: this.roomCode,
       phase: this.phase,
+      paused: this.paused,
       timeScale: this.timeScale,
       serverTime: Date.now(),
       cycleTimer: Math.max(0, this.cycleTimer),
       cycleNumber: this.cycleNumber,
+      turnPlayerId: this.turnPlayerId,
+      turnTimer: Math.max(0, this.turnTimer),
+      turnNumber: this.turnNumber,
+      turnActions: { ...this.turnActions },
       duskFactor: this.duskFactor,
       wind: this.wind,
       expansions: { ...this.expansions },

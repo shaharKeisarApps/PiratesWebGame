@@ -52,7 +52,11 @@ export interface ClientToServerEvents {
   'admin:set_expansions': (payload: Partial<RoomExpansions>) => void;
   'admin:start_match': () => void;
   'admin:reset_room': () => void;
+  'admin:toggle_pause': () => void;
   'admin:add_bot': () => void; // Optional helper for testing or filling seats
+
+  // Turn control
+  'turn:end': () => void;
 
   // Real-time Sailing & Combat
   'ship:set_waypoint': (payload: Vec2) => void;

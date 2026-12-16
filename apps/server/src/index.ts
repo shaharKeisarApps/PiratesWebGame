@@ -113,9 +113,13 @@ io.on('connection', (socket) => {
   socket.on('admin:reset_room', () =>
     withRoom((room, isTv) => room.resetRoom(socket.id, isTv))
   );
+  socket.on('admin:toggle_pause', () =>
+    withRoom((room, isTv) => room.togglePause(socket.id, isTv))
+  );
   socket.on('admin:add_bot', () =>
     withRoom((room) => room.addBotPlayer(socket.id))
   );
+  socket.on('turn:end', () => withRoom((room) => room.endTurn(socket.id)));
 
   socket.on('ship:set_waypoint', (wp) => withRoom((room) => room.setWaypoint(socket.id, wp)));
   socket.on('ship:toggle_anchor', () => withRoom((room) => room.toggleAnchor(socket.id)));

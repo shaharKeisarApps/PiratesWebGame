@@ -11,6 +11,7 @@ import {
   RoomSnapshot,
   UPGRADE_COSTS,
   VICTORY_INFAMY,
+  WIN_CONDITIONS_HE,
   WORLD_RADIUS,
 } from '@corsairs/shared';
 import {
@@ -23,18 +24,24 @@ import {
   Anchor,
   Bot,
   Castle,
+  CheckCircle2,
+  Circle,
   Compass,
   Crosshair,
   Crown,
   Flame,
   Hammer,
   Handshake,
+  HelpCircle,
+  Pause,
   Play,
   RotateCcw,
   Shield,
+  SkipForward,
   Skull,
   Sparkles,
   Wind,
+  X,
   Zap,
 } from 'lucide-react';
 
@@ -68,6 +75,7 @@ export const PlayControllerView: React.FC = () => {
   const [offerRes, setOfferRes] = useState<ResourceType>('wood');
   const [requestRes, setRequestRes] = useState<ResourceType>('gold');
   const [errorMsg, setErrorMsg] = useState('');
+  const [showWinGuide, setShowWinGuide] = useState(false);
 
   useEffect(() => {
     const socket = createGameSocket();
@@ -252,6 +260,10 @@ export const PlayControllerView: React.FC = () => {
   }
 
   const isBulletTime = snapshot.phase === 'INTERRUPT_BULLET_TIME' && snapshot.interrupt;
+  const activeTurnPlayer = snapshot.players.find((p) => p.id === snapshot.turnPlayerId) ?? null;
+  const isMyTurn = snapshot.turnPlayerId === me.id;
+  const canAct =
+    snapshot.phase === 'LOBBY' || (snapshot.phase === 'PLAYING' && isMyTurn && !snapshot.paused);
 
   return (
     <div
@@ -273,14 +285,38 @@ export const PlayControllerView: React.FC = () => {
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs font-black">
-            <span className="rounded-lg bg-slate-800 px-2 py-0.5 font-mono text-cyan-300">
-              {snapshot.roomCode}
-            </span>
-            <span className="rounded-lg bg-amber-500/20 px-2 py-0.5 text-amber-300">
-              🏆 {me.infamy}/{VICTORY_INFAMY}
-            </span>
+          <div className="flex items-center gap-1.5 text-xs font-black">
+            {me.isAdmin &&
+              (snapshot.phase === 'PLAYING' || snapshot.phase === 'INTERRUPT_BULLET_TIME') && (
+                <button
+                  onClick={() => socketRef.current?.emit('admin:toggle_pause')}
+                  className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
+                    snapshot.paused
+                      ? 'border-emerald-400/60 bg-emerald-950/80 text-emerald-200'
+                      : 'border-amber-400/40 bg-slate-800 text-amber-200'
+                  }`}
+                >
+                  {snapshot.paused ? <Play className="w-3 h-3 fill-current" /> : <Pause className="w-3 h-3" />}
+                  {snapshot.paused ? 'המשך' : 'השהה'}
+                </button>
+              )}
+            <button
+              onClick={() => setShowWinGuide(true)}
+              className="rounded-lg bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-amber-300 flex items-center gap-1 cursor-pointer"
+              title="איך מנצחים?"
+            >
+              <span>🏆 {me.infamy}/{VICTORY_INFAMY}</span>
+              <HelpCircle className="w-3.5 h-3.5 text-amber-200" />
+            </button>
           </div>
+        </div>
+
+        {/* Victory Progress Bar */}
+        <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-l from-amber-400 to-orange-500 transition-all"
+            style={{ width: `${Math.max(0, Math.min(100, (me.infamy / VICTORY_INFAMY) * 100))}%` }}
+          />
         </div>
 
         {/* Ship HP & 4 Resources Strip */}
@@ -309,6 +345,82 @@ export const PlayControllerView: React.FC = () => {
       {errorMsg && (
         <div className="shrink-0 bg-red-900/90 px-3 py-1.5 text-center text-xs font-bold text-red-100">
           {errorMsg}
+        </div>
+      )}
+
+      {/* Paused Banner */}
+      {snapshot.paused && (
+        <div className="shrink-0 bg-amber-950/95 border-b border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-black text-amber-200">
+            <Pause className="w-4 h-4 text-amber-300" />
+            המשחק מושהה כרגע — השעון עצר.
+          </div>
+          {me.isAdmin && (
+            <button
+              onClick={() => socketRef.current?.emit('admin:toggle_pause')}
+              className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-black text-slate-950 cursor-pointer"
+            >
+              המשך משחק
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Turn Status & 3-Step Checklist Banner */}
+      {snapshot.phase === 'PLAYING' && !snapshot.paused && activeTurnPlayer && (
+        <div
+          className={`shrink-0 border-b px-3 py-2 ${
+            isMyTurn
+              ? 'border-emerald-400/50 bg-gradient-to-l from-emerald-950/95 via-slate-900 to-amber-950/80'
+              : 'border-white/10 bg-slate-900/90'
+          }`}
+        >
+          {isMyTurn ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-black text-emerald-300">
+                  🌟 תורך עכשיו! ({Math.ceil(snapshot.turnTimer)}ש׳)
+                </div>
+                <button
+                  onClick={() => {
+                    pulseHaptics(35);
+                    socketRef.current?.emit('turn:end');
+                  }}
+                  className="flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 active:scale-95 cursor-pointer"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                  סיים תור
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+                {(
+                  [
+                    ['1. הפלג במכ״ם', snapshot.turnActions.moved],
+                    ['2. בנה/סחור', snapshot.turnActions.builtOrTraded],
+                    ['3. ירה תותחים', snapshot.turnActions.fired],
+                  ] as const
+                ).map(([label, done]) => (
+                  <span
+                    key={label}
+                    className={`flex items-center gap-1 ${done ? 'text-emerald-300' : 'text-slate-300'}`}
+                  >
+                    {done ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-2.5 h-2.5 opacity-60" />}
+                    {label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-200">
+                ⏳ תורו של{' '}
+                <span className="font-black text-amber-300">{activeTurnPlayer.name}</span>
+              </span>
+              <span className="font-mono text-[11px] font-bold text-cyan-300">
+                {Math.ceil(snapshot.turnTimer)}ש׳
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -537,8 +649,9 @@ export const PlayControllerView: React.FC = () => {
             </div>
 
             {/* Tactile Combat & Helm Buttons */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid grid-cols-3 gap-2 ${!canAct ? 'opacity-45 pointer-events-none' : ''}`}>
               <button
+                disabled={!canAct}
                 onClick={() => {
                   pulseHaptics([70, 30, 50]);
                   socketRef.current?.emit('ship:fire_broadside', { side: 'auto' });
@@ -550,6 +663,7 @@ export const PlayControllerView: React.FC = () => {
               </button>
 
               <button
+                disabled={!canAct}
                 onClick={() => {
                   pulseHaptics(35);
                   socketRef.current?.emit('ship:toggle_anchor');
@@ -565,6 +679,7 @@ export const PlayControllerView: React.FC = () => {
               </button>
 
               <button
+                disabled={!canAct}
                 onClick={() => {
                   pulseHaptics([40, 20, 70]);
                   socketRef.current?.emit('ship:sprint');
@@ -576,6 +691,7 @@ export const PlayControllerView: React.FC = () => {
               </button>
 
               <button
+                disabled={!canAct}
                 onClick={() => {
                   pulseHaptics(35);
                   socketRef.current?.emit('ship:fire_broadside', { side: 'port' });
@@ -621,7 +737,7 @@ export const PlayControllerView: React.FC = () => {
                       return (
                         <button
                           key={kind}
-                          disabled={lvl >= 2 || snapshot.phase !== 'PLAYING'}
+                          disabled={lvl >= 2 || !canAct || snapshot.phase !== 'PLAYING'}
                           onClick={() => {
                             pulseHaptics([50, 30, 70]);
                             socketRef.current?.emit('island:upgrade', {
@@ -730,7 +846,7 @@ export const PlayControllerView: React.FC = () => {
               </div>
 
               <button
-                disabled={rivals.length === 0 || snapshot.phase !== 'PLAYING'}
+                disabled={rivals.length === 0 || !canAct || snapshot.phase !== 'PLAYING'}
                 onClick={() => {
                   const target = tradePartnerId || rivals[0]?.id;
                   if (!target) return;
@@ -863,6 +979,62 @@ export const PlayControllerView: React.FC = () => {
           );
         })}
       </nav>
+
+      {/* How to Win & Turn Flow Modal */}
+      {showWinGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+          onClick={() => setShowWinGuide(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-amber-400/50 bg-slate-950 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-amber-300">
+                איך מנצחים? (יעד: {VICTORY_INFAMY} תהילה)
+              </h3>
+              <button
+                onClick={() => setShowWinGuide(false)}
+                className="rounded-lg p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {WIN_CONDITIONS_HE.map((wc) => (
+                <div
+                  key={wc.label}
+                  className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-xs"
+                >
+                  <span className="text-slate-100">
+                    {wc.icon} {wc.label}
+                  </span>
+                  <span className="font-black text-amber-300">{wc.points}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-cyan-400/30 bg-cyan-950/35 p-3 space-y-1 text-xs text-cyan-100">
+              <div className="font-black text-cyan-300">מהלך כל תור (90 שניות):</div>
+              <div>1. הפלג במכ״ם כדי לכבוש איים או להתקרב ליריב.</div>
+              <div>2. בנה שדרוגים באיים שלך או סחור בטורטוגה.</div>
+              <div>3. ירה מטח תותחים ולחץ על ״סיים תור״.</div>
+              <div className="text-[11px] text-amber-200/90 pt-1">
+                * כשפורץ קרב או סחר, כולם יכולים להשליך קלפי כאוס!
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowWinGuide(false)}
+              className="w-full rounded-xl bg-amber-400 py-2.5 text-sm font-black text-slate-950 cursor-pointer"
+            >
+              הבנתי, חזרה לים!
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

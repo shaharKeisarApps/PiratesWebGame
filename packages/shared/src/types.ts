@@ -254,13 +254,24 @@ export interface FloatingTextEvent {
   isCrit?: boolean;
 }
 
+export interface TurnActionsState {
+  moved: boolean;
+  builtOrTraded: boolean;
+  fired: boolean;
+}
+
 export interface RoomSnapshot {
   roomCode: string;
   phase: RoomPhase;
+  paused: boolean;
   timeScale: number; // 1.0 normal, 0.15 Bullet-Time
   serverTime: number;
   cycleTimer: number; // counts down 60 -> 0
   cycleNumber: number;
+  turnPlayerId: string | null;
+  turnTimer: number; // counts down TURN_DURATION_SEC -> 0
+  turnNumber: number;
+  turnActions: TurnActionsState;
   duskFactor: number; // 0..1
   wind: WindState;
   expansions: RoomExpansions;

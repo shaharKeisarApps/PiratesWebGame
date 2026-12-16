@@ -2,12 +2,20 @@ import { Resources, ResourceType } from './types.js';
 
 export const WORLD_RADIUS = 105;
 export const VICTORY_INFAMY = 12;
+export const TURN_DURATION_SEC = 90;
 export const CYCLE_DURATION_SEC = 60;
 export const INTERRUPT_INITIAL_SEC = 7.0;
 export const INTERRUPT_RESET_SEC = 4.0;
 export const MAX_HAND_SIZE = 5;
 export const MIN_PLAYERS_TO_START = 2; // 3-6 recommended; allow 2 for quick testing/duels
 export const MAX_PLAYERS = 6;
+
+export const WIN_CONDITIONS_HE = [
+  { icon: '🏝️', label: 'כיבוש אי', points: '+1 תהילה' },
+  { icon: '🏰', label: 'שדרוג אי (חומה/מגדל/נמל)', points: '+1 תהילה' },
+  { icon: '⚔️', label: 'הטבעת ספינת יריב', points: '+1 תהילה' },
+  { icon: '👑', label: 'תואר דינמי (המוביל בקטגוריה)', points: '+2 תהילה' },
+] as const;
 
 export const UPGRADE_COSTS: Record<'wall' | 'tower' | 'port', Resources> = {
   wall: { wood: 25, iron: 25, rum: 0, gold: 15 },
