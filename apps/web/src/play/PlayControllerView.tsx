@@ -75,14 +75,24 @@ export const PlayControllerView: React.FC = () => {
 
     socket.on('connect', () => {
       // Auto-reconnect if player already joined this room previously
-      const savedRoom = localStorage.getItem('corsairs_last_room');
+      const savedRoom = (localStorage.getItem('corsairs_last_room') || '').trim().toUpperCase();
       const savedName = localStorage.getItem('corsairs_captain_name');
-      const urlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
+      const urlRoom = (new URLSearchParams(window.location.search).get('room') || '').trim().toUpperCase();
       const targetRoom = urlRoom || savedRoom;
       if (targetRoom && savedName && localStorage.getItem(`corsairs_session_${targetRoom}`)) {
         const token = getOrCreateSessionToken(targetRoom);
         socket.emit('player:join', { roomCode: targetRoom, name: savedName, sessionToken: token }, (res) => {
-          if (res.ok) setJoinedRoomCode(targetRoom);
+          if (res.ok) {
+            setJoinedRoomCode(targetRoom);
+          } else {
+            localStorage.removeItem(`corsairs_session_${targetRoom}`);
+            if (localStorage.getItem('corsairs_last_room')?.toUpperCase() === targetRoom) {
+              localStorage.removeItem('corsairs_last_room');
+            }
+            if (!urlRoom) {
+              setRoomCodeInput((prev) => (prev.toUpperCase() === targetRoom ? '' : prev));
+            }
+          }
         });
       }
     });
@@ -117,13 +127,20 @@ export const PlayControllerView: React.FC = () => {
       return;
     }
     localStorage.setItem('corsairs_captain_name', name);
-    localStorage.setItem('corsairs_last_room', code);
+    const hadSession = Boolean(localStorage.getItem(`corsairs_session_${code}`));
     const token = getOrCreateSessionToken(code);
     socketRef.current?.emit('player:join', { roomCode: code, name, sessionToken: token }, (res) => {
       if (res.ok) {
+        localStorage.setItem('corsairs_last_room', code);
         pulseHaptics([50, 30, 80]);
         setJoinedRoomCode(code);
       } else {
+        if (!hadSession) {
+          localStorage.removeItem(`corsairs_session_${code}`);
+        }
+        if (localStorage.getItem('corsairs_last_room')?.toUpperCase() === code) {
+          localStorage.removeItem('corsairs_last_room');
+        }
         setErrorMsg(res.error ?? 'לא ניתן להצטרף לחדר.');
       }
     });

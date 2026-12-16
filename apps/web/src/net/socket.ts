@@ -5,7 +5,7 @@ export type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 export function createGameSocket(): GameSocket {
   return io({
-    transports: ['websocket', 'polling'],
+    transports: ['websocket'],
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 600,

@@ -74,21 +74,27 @@ export const TvGameView: React.FC = () => {
     socketRef.current = socket;
 
     const urlParams = new URLSearchParams(window.location.search);
-    const existingCode = urlParams.get('room');
+    const activeRoomCodeRef = { current: (urlParams.get('room') || '').trim().toUpperCase() };
 
     socket.on('connect', () => {
+      const existingCode = activeRoomCodeRef.current;
       if (existingCode) {
         socket.emit('tv:attach_room', { roomCode: existingCode }, (res) => {
           if (!res.ok) {
-            socket.emit('tv:create_room', () => {});
+            socket.emit('tv:create_room', (created) => {
+              activeRoomCodeRef.current = created.roomCode;
+            });
           }
         });
       } else {
-        socket.emit('tv:create_room', () => {});
+        socket.emit('tv:create_room', (created) => {
+          activeRoomCodeRef.current = created.roomCode;
+        });
       }
     });
 
     socket.on('room:snapshot', (snap) => {
+      activeRoomCodeRef.current = snap.roomCode;
       setSnapshot(snap);
       engineRef.current?.applySnapshot(snap);
     });
