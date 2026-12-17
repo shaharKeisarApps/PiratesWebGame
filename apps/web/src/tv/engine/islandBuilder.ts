@@ -427,12 +427,20 @@ export function createIsland3D(state: IslandState, scene: THREE.Scene): Island3D
     lastPortLevel: state.upgrades.portLevel,
     towerCooldown: 0,
     update(s, dt, elapsed, duskFactor, nearestHostilePos, onTowerFire, onBuildBurst) {
+      root.position.set(s.x, 0, s.z);
       for (let i = 0; i < palmCrowns.length; i++) {
         palmCrowns[i].rotation.z = Math.sin(elapsed * 1.9 + i + s.seed) * 0.09;
       }
 
-      torchLight.intensity = 0.4 + duskFactor * 5.2;
-      windowMat.emissiveIntensity = 0.4 + duskFactor * 2.4;
+      if (s.beaconTimer > 0) {
+        torchLight.color.setHex(0xffd54f);
+        torchLight.intensity = 5.5 + Math.sin(elapsed * 14) * 3.0;
+        windowMat.emissiveIntensity = 3.2;
+      } else {
+        torchLight.color.setHex(0xffb454);
+        torchLight.intensity = 0.4 + duskFactor * 5.2;
+        windowMat.emissiveIntensity = 0.4 + duskFactor * 2.4;
+      }
 
       if (s.upgrades.wallLevel !== this.lastWallLevel) {
         this.lastWallLevel = s.upgrades.wallLevel;

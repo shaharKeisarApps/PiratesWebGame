@@ -17,6 +17,47 @@ export const WIN_CONDITIONS_HE = [
   { icon: '👑', label: 'תואר דינמי (המוביל בקטגוריה)', points: '+2 תהילה' },
 ] as const;
 
+export const DICE_TOKENS = [4, 5, 6, 8, 9, 10, 6] as const;
+
+export const ISLAND_POWERS = {
+  cheap_cannon: {
+    id: 'cheap_cannon',
+    nameHe: 'תותח מוזל',
+    descHe: 'שדרוג מגדל תותחים ב-30% הנחה',
+    icon: '💣',
+  },
+  swift_wind: {
+    id: 'swift_wind',
+    nameHe: 'רוח מהירה',
+    descHe: '+20% מהירות לספינות הבעלים',
+    icon: '💨',
+  },
+  free_shipyard: {
+    id: 'free_shipyard',
+    nameHe: 'מספנה חינם',
+    descHe: '25% הנחה בשדרוג נמל וריפוי קל',
+    icon: '⚓',
+  },
+  sea_customs: {
+    id: 'sea_customs',
+    nameHe: 'מכס ימי',
+    descHe: '+8 זהב בונוס בכל הפקה של האי',
+    icon: '🪙',
+  },
+  storm_shield: {
+    id: 'storm_shield',
+    nameHe: 'מגן סערה',
+    descHe: 'חומת אבן חזקה ב-35% יותר',
+    icon: '🛡️',
+  },
+  mystery_card: {
+    id: 'mystery_card',
+    nameHe: 'קלף מסתורין',
+    descHe: 'שליפת קלף כאוס כשהקובייה פוגעת באי',
+    icon: '🃏',
+  },
+} as const;
+
 export const UPGRADE_COSTS: Record<'wall' | 'tower' | 'port', Resources> = {
   wall: { wood: 25, iron: 25, rum: 0, gold: 15 },
   tower: { wood: 20, iron: 35, rum: 5, gold: 25 },

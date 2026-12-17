@@ -6,6 +6,8 @@ import {
   CHAOS_CARDS,
   FloatingTextEvent,
   HE_STRINGS,
+  ISLAND_POWERS,
+  RESOURCE_LABELS_HE,
   RoomSnapshot,
   TITLE_LABELS_HE,
   TURN_DURATION_SEC,
@@ -21,12 +23,14 @@ import {
   Circle,
   Compass,
   Crown,
+  Dices,
   Globe,
   Moon,
   Pause,
   Play,
   RotateCcw,
   Ship,
+  Shuffle,
   Skull,
   Sparkles,
   Sun,
@@ -228,15 +232,18 @@ export const TvGameView: React.FC = () => {
 
         {/* Active Captain Turn Spotlight (Top Center) */}
         {snapshot?.phase === 'PLAYING' && activeTurnPlayer && (
-          <div className="pointer-events-none hidden lg:flex flex-col items-center rounded-2xl border-2 border-amber-400/55 bg-slate-950/82 px-5 py-2 backdrop-blur-xl shadow-2xl min-w-[320px]">
+          <div className="pointer-events-none hidden lg:flex flex-col items-center rounded-2xl nautical-panel px-5 py-2.5 backdrop-blur-xl min-w-[360px]">
             <div className="flex items-center justify-between w-full gap-4">
               <div className="flex items-center gap-2">
                 <span
                   className="w-3.5 h-3.5 rounded-full ring-2 ring-white/60 animate-pulse"
                   style={{ backgroundColor: activeTurnPlayer.factionColor }}
                 />
-                <span className="text-sm font-black text-white">
+                <span className="text-sm font-black text-amber-100">
                   תורו של {activeTurnPlayer.name}
+                </span>
+                <span className="rounded-lg bg-cyan-500/20 border border-cyan-400/35 px-2 py-0.5 text-[10px] font-black text-cyan-200">
+                  {snapshot.turnStep === 'ROLL_DICE' ? 'שלב 1: הטלת קוביות' : 'שלב 2: פעולות קפטן'}
                 </span>
               </div>
               <span className="rounded-lg bg-amber-500/20 px-2 py-0.5 font-mono text-sm font-black text-amber-300">
@@ -253,22 +260,31 @@ export const TvGameView: React.FC = () => {
               />
             </div>
 
-            <div className="mt-1.5 flex items-center gap-3 text-[11px] font-bold">
-              {(
-                [
-                  ['הפלגה', snapshot.turnActions.moved],
-                  ['בנייה/סחר', snapshot.turnActions.builtOrTraded],
-                  ['ירי תותחים', snapshot.turnActions.fired],
-                ] as const
-              ).map(([label, done]) => (
-                <span
-                  key={label}
-                  className={`flex items-center gap-1 ${done ? 'text-emerald-300' : 'text-slate-300'}`}
-                >
-                  {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3 h-3 opacity-60" />}
-                  {label}
+            <div className="mt-1.5 flex items-center justify-between w-full gap-3 text-[11px] font-bold">
+              <div className="flex items-center gap-2.5">
+                {(
+                  [
+                    ['הפלגה', snapshot.turnActions.moved],
+                    ['בנייה/סחר', snapshot.turnActions.builtOrTraded],
+                    ['ירי תותחים', snapshot.turnActions.fired],
+                  ] as const
+                ).map(([label, done]) => (
+                  <span
+                    key={label}
+                    className={`flex items-center gap-1 ${done ? 'text-emerald-300' : 'text-slate-300'}`}
+                  >
+                    {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3 h-3 opacity-60" />}
+                    {label}
+                  </span>
+                ))}
+              </div>
+              {snapshot.lastDiceRoll && (
+                <span className="flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-amber-200">
+                  <Dices className="w-3.5 h-3.5 text-amber-300" />
+                  {snapshot.lastDiceRoll.d1}+{snapshot.lastDiceRoll.d2} ={' '}
+                  <strong className="text-amber-300">{snapshot.lastDiceRoll.total}</strong>
                 </span>
-              ))}
+              )}
             </div>
           </div>
         )}
@@ -491,8 +507,37 @@ export const TvGameView: React.FC = () => {
             </button>
           </div>
 
-          {/* Start Match + Attach Phone-Created Room */}
-          <div className="mt-auto space-y-2 pt-2">
+          {/* Catan Map Randomizer Preview + Start Match */}
+          <div className="mt-auto space-y-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-amber-200">מפת הארכיפלג (קוביות וכוחות):</span>
+              <button
+                onClick={() => socketRef.current?.emit('admin:randomize_map')}
+                className="flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-950/70 px-2.5 py-1 text-[11px] font-black text-amber-200 hover:bg-amber-900/80 cursor-pointer"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                הגרל מפה מחדש
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 max-h-24 overflow-y-auto pr-0.5">
+              {snapshot.islands.map((isl) => {
+                const pwr = ISLAND_POWERS[isl.powerId];
+                return (
+                  <div
+                    key={isl.id}
+                    className="flex items-center justify-between rounded-lg bg-white/5 px-2 py-1 text-[10px] border border-white/10"
+                  >
+                    <span className="truncate text-slate-200 font-bold">
+                      {pwr.icon} {isl.name}
+                    </span>
+                    <span className="shrink-0 font-mono font-black text-amber-300">
+                      🎲{isl.diceToken} • {RESOURCE_LABELS_HE[isl.resourceType]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
             <button
               onClick={() => socketRef.current?.emit('admin:start_match')}
               disabled={snapshot.players.length < 2}

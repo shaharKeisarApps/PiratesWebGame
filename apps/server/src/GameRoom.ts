@@ -11,6 +11,8 @@ import {
   ClientToServerEvents,
   CombatEffectEvent,
   CYCLE_DURATION_SEC,
+  DICE_TOKENS,
+  DiceRollState,
   DynamicTitlesState,
   EXPANSION_CHAOS_CARD_IDS,
   FACTION_COLORS,
@@ -18,6 +20,8 @@ import {
   INTERRUPT_INITIAL_SEC,
   INTERRUPT_RESET_SEC,
   ISLAND_NAMES_HE,
+  ISLAND_POWERS,
+  IslandPowerId,
   IslandState,
   KrakenState,
   LogEntry,
@@ -37,6 +41,7 @@ import {
   TradeOfferState,
   TURN_DURATION_SEC,
   TurnActionsState,
+  TurnStep,
   UPGRADE_COSTS,
   Vec2,
   VICTORY_INFAMY,
@@ -66,10 +71,12 @@ export class GameRoom {
   private cycleTimer = CYCLE_DURATION_SEC;
   private cycleNumber = 1;
   private turnPlayerId: string | null = null;
+  private turnStep: TurnStep = 'ROLL_DICE';
   private turnTimer = TURN_DURATION_SEC;
   private turnNumber = 1;
   private turnsTakenInRound = 0;
   private turnActions: TurnActionsState = { moved: false, builtOrTraded: false, fired: false };
+  private lastDiceRoll: DiceRollState | null = null;
   private duskFactor = 0.12;
   private wind: WindState = { angle: 0.45, speed: 1.0 };
 
@@ -107,14 +114,30 @@ export class GameRoom {
     this.roomCode = roomCode;
     this.joinUrlBase = joinUrlBase;
     this.io = io;
-    this.initArchipelago();
+    this.initArchipelago(false);
     this.addLog(`חדר ${roomCode} נפתח! סרקו את ה-QR והצטרפו לזירת האימונים.`, 'info');
     this.startLoop();
   }
 
-  private initArchipelago() {
-    const resourceOrder: ResourceType[] = ['gold', 'wood', 'iron', 'rum', 'wood', 'iron', 'gold'];
-    const layout = [
+  private shuffleArray<T>(arr: T[]): T[] {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  private initArchipelago(randomize = false) {
+    const baseResources: ResourceType[] = ['gold', 'wood', 'iron', 'rum', 'wood', 'iron', 'gold'];
+    const baseTokens = [...DICE_TOKENS];
+    const basePowers = Object.keys(ISLAND_POWERS) as IslandPowerId[];
+
+    const resources = randomize ? this.shuffleArray(baseResources) : baseResources;
+    const tokens = randomize ? this.shuffleArray(baseTokens) : baseTokens;
+    const powers = randomize ? this.shuffleArray(basePowers) : basePowers;
+
+    const baseLayout = [
       { x: 0, z: 0, r: 11.2 }, // טורטוגה
       { x: -48, z: -28, r: 9.0 },
       { x: 48, z: -24, r: 9.2 },
@@ -123,13 +146,29 @@ export class GameRoom {
       { x: 2, z: -56, r: 8.2 },
       { x: -4, z: 58, r: 8.4 },
     ];
+
+    const angleOffset = randomize ? Math.random() * Math.PI * 2 : 0;
+    const layout = baseLayout.map((c, idx) => {
+      if (!randomize || idx === 0) return c;
+      const baseAngle = ((idx - 1) / 6) * Math.PI * 2 + angleOffset + (Math.random() - 0.5) * 0.35;
+      const dist = 48 + Math.random() * 18;
+      return {
+        x: Math.round(Math.cos(baseAngle) * dist),
+        z: Math.round(Math.sin(baseAngle) * dist),
+        r: Number((8.2 + Math.random() * 1.4).toFixed(1)),
+      };
+    });
+
     this.islands = layout.map((c, idx) => ({
       id: `isl-${idx}`,
       name: ISLAND_NAMES_HE[idx] ?? `אי ${idx + 1}`,
       x: c.x,
       z: c.z,
       radius: c.r,
-      resourceType: resourceOrder[idx % resourceOrder.length],
+      resourceType: resources[idx % resources.length],
+      diceToken: tokens[idx % tokens.length],
+      powerId: powers[idx % powers.length],
+      beaconTimer: 0,
       ownerId: null,
       ownerName: null,
       ownerColor: null,
@@ -141,8 +180,25 @@ export class GameRoom {
       blockadeColor: null,
       blockadeProgress: 0,
       upgrades: { wallLevel: 0, towerLevel: 0, portLevel: 0 },
-      seed: idx * 1.7 + 0.5,
+      seed: randomize ? Math.random() * 100 : idx * 1.7 + 0.5,
     }));
+  }
+
+  private resetIslandOwnership() {
+    for (const isl of this.islands) {
+      isl.beaconTimer = 0;
+      isl.ownerId = null;
+      isl.ownerName = null;
+      isl.ownerColor = null;
+      isl.captureProgress = 0;
+      isl.capturingPlayerId = null;
+      isl.wallHp = 0;
+      isl.maxWallHp = 0;
+      isl.blockadedBy = null;
+      isl.blockadeColor = null;
+      isl.blockadeProgress = 0;
+      isl.upgrades = { wallLevel: 0, towerLevel: 0, portLevel: 0 };
+    }
   }
 
   private startLoop() {
@@ -362,6 +418,15 @@ export class GameRoom {
     this.broadcastSnapshot();
   }
 
+  public randomizeMap(socketId: string, allowTvHost = false) {
+    if (this.phase !== 'LOBBY') return;
+    if (!this.isAuthorizedAdmin(socketId, allowTvHost)) return;
+    this.initArchipelago(true);
+    this.emitAudio('dice');
+    this.addLog('🗺️ המפה הוגרלה מחדש! איי הארכיפלג, הקוביות והכוחות התערבבו.', 'info');
+    this.broadcastSnapshot();
+  }
+
   public startMatch(socketId: string, allowTvHost = false) {
     if (this.phase !== 'LOBBY') return;
     if (!this.isAuthorizedAdmin(socketId, allowTvHost)) return;
@@ -383,14 +448,16 @@ export class GameRoom {
     this.interrupt = null;
     this.lootCrates = [];
     this.pendingTrades.clear();
-    this.initArchipelago();
+    this.resetIslandOwnership();
 
     const firstPlayer = Array.from(this.players.values())[0] ?? null;
     this.turnPlayerId = firstPlayer?.id ?? null;
+    this.turnStep = 'ROLL_DICE';
     this.turnTimer = TURN_DURATION_SEC;
     this.turnNumber = 1;
     this.turnsTakenInRound = 0;
     this.turnActions = { moved: false, builtOrTraded: false, fired: false };
+    this.lastDiceRoll = null;
 
     let idx = 0;
     for (const p of this.players.values()) {
@@ -414,7 +481,7 @@ export class GameRoom {
     this.emitAudio('bell');
     this.broadcastHaptics([100, 50, 180]);
     this.addLog(
-      `המפרשים הונפו! היעד: ${VICTORY_INFAMY} נקודות תהילה. תור #1: ${firstPlayer?.name ?? ''}!`,
+      `המפרשים הונפו! היעד: ${VICTORY_INFAMY} נקודות תהילה. תור #1: ${firstPlayer?.name ?? ''} — שלב 1: הטלת 2d6!`,
       'info'
     );
     this.broadcastSnapshot();
@@ -428,14 +495,16 @@ export class GameRoom {
     this.winnerId = null;
     this.interrupt = null;
     this.turnPlayerId = null;
+    this.turnStep = 'ROLL_DICE';
     this.turnTimer = TURN_DURATION_SEC;
     this.turnNumber = 1;
     this.turnsTakenInRound = 0;
     this.turnActions = { moved: false, builtOrTraded: false, fired: false };
+    this.lastDiceRoll = null;
     this.kraken.active = false;
     this.lootCrates = [];
     this.pendingTrades.clear();
-    this.initArchipelago();
+    this.initArchipelago(false);
 
     let idx = 0;
     for (const p of this.players.values()) {
@@ -460,6 +529,106 @@ export class GameRoom {
     this.broadcastSnapshot();
   }
 
+  public rollDice(socketId: string) {
+    if (this.phase !== 'PLAYING' || this.paused) return;
+    const p = this.getPlayerBySocket(socketId);
+    if (!p || p.id !== this.turnPlayerId || this.turnStep !== 'ROLL_DICE') return;
+    this.executeRollDice(p);
+  }
+
+  private executeRollDice(roller: InternalPlayer) {
+    const d1 = 1 + Math.floor(Math.random() * 6);
+    const d2 = 1 + Math.floor(Math.random() * 6);
+    const total = d1 + d2;
+    this.lastDiceRoll = {
+      d1,
+      d2,
+      total,
+      rolledBy: roller.name,
+      timestamp: Date.now(),
+    };
+    this.turnStep = 'CAPTAIN_ACTIONS';
+    this.emitAudio('dice');
+
+    if (total === 7) {
+      const kx = (Math.random() - 0.5) * 32;
+      const kz = (Math.random() - 0.5) * 32;
+      this.kraken = { active: true, x: kx, z: kz, timer: 8.5, maxDuration: 8.5 };
+      this.emitAudio('kraken');
+      this.broadcastHaptics([180, 60, 220]);
+      this.emitVfx({
+        id: `kraken7-${Date.now()}`,
+        kind: 'kraken_erupt',
+        fromX: kx,
+        fromY: 0,
+        fromZ: kz,
+        toX: kx,
+        toY: 4,
+        toZ: kz,
+        labelHe: 'הוטל 7! הקראקן תוקף!',
+        color: '#e879f9',
+      });
+      for (const shp of this.ships.values()) {
+        if (shp.sinking || shp.invulnerableTimer > 0) continue;
+        if (Math.hypot(shp.x - kx, shp.z - kz) < 38) {
+          shp.hp = Math.max(5, shp.hp - 18);
+        }
+      }
+      this.addLog(`🐙 ${roller.name} הטיל 7 (${d1}+${d2})! הקראקן התעורר בלב הארכיפלג!`, 'chaos');
+      this.broadcastSnapshot();
+      return;
+    }
+
+    const matched = this.islands.filter((isl) => isl.diceToken === total);
+    let yieldedCount = 0;
+
+    for (const isl of matched) {
+      isl.beaconTimer = 4.5;
+      if (!isl.ownerId) continue;
+      const owner = this.players.get(isl.ownerId);
+      if (!owner) continue;
+
+      yieldedCount++;
+      const mult = 1 + isl.upgrades.portLevel;
+      const totalYield = 22 * mult;
+      if (isl.blockadedBy && isl.blockadedBy !== isl.ownerId) {
+        const blockader = this.players.get(isl.blockadedBy);
+        const half = Math.round(totalYield * 0.5);
+        owner.resources[isl.resourceType] += half;
+        if (blockader) blockader.resources[isl.resourceType] += half;
+      } else {
+        owner.resources[isl.resourceType] += totalYield;
+      }
+
+      // Unique Island Powers on dice activation
+      if (isl.powerId === 'sea_customs') {
+        owner.resources.gold += 8;
+      } else if (isl.powerId === 'mystery_card') {
+        this.drawCardForPlayer(owner);
+        owner.handCount = owner.hand.length;
+        this.sendPrivateState(owner);
+      } else if (isl.powerId === 'free_shipyard') {
+        const ownShip = this.ships.get(owner.id);
+        if (ownShip && !ownShip.sinking) {
+          ownShip.hp = Math.min(ownShip.maxHp, ownShip.hp + 15);
+        }
+      }
+    }
+
+    if (yieldedCount > 0) {
+      this.emitAudio('coin');
+    }
+
+    const matchedNames = matched.map((m) => m.name).join(', ');
+    this.addLog(
+      `🎲 ${roller.name} הטיל ${total} (${d1}+${d2})! ${
+        matched.length > 0 ? `איי ${matchedNames} האירו והפיקו משאבים!` : 'אף אי לא תאם הפעם.'
+      }`,
+      'info'
+    );
+    this.broadcastSnapshot();
+  }
+
   public endTurn(socketId: string) {
     if (this.phase !== 'PLAYING' || this.paused) return;
     const p = this.getPlayerBySocket(socketId);
@@ -481,6 +650,12 @@ export class GameRoom {
       }
       return false;
     }
+    if (this.turnStep === 'ROLL_DICE') {
+      if (p.socketId) {
+        this.io.to(p.socketId).emit('room:error', 'שלב 1: הטל קוביות (2d6) לפני ביצוע פעולות!');
+      }
+      return false;
+    }
     return true;
   }
 
@@ -494,6 +669,7 @@ export class GameRoom {
     const nextPlayer = this.players.get(nextId);
 
     this.turnPlayerId = nextId;
+    this.turnStep = 'ROLL_DICE';
     this.turnTimer = TURN_DURATION_SEC;
     this.turnNumber += 1;
     this.turnActions = { moved: false, builtOrTraded: false, fired: false };
@@ -510,7 +686,7 @@ export class GameRoom {
       if (nextPlayer.socketId) {
         this.io.to(nextPlayer.socketId).emit('haptic:pulse', [80, 40, 120]);
       }
-      this.addLog(`🎯 תור #${this.turnNumber}: כעת תורו של ${nextPlayer.name}!`, 'info');
+      this.addLog(`🎯 תור #${this.turnNumber}: כעת תורו של ${nextPlayer.name}! (שלב 1: הטלת קוביות)`, 'info');
     }
     this.broadcastSnapshot();
   }
@@ -827,7 +1003,9 @@ export class GameRoom {
       return;
     }
 
-    const discount = this.expansions.captainsEnabled && p.captainId === 'port_queen' ? 0.75 : 1.0;
+    let discount = this.expansions.captainsEnabled && p.captainId === 'port_queen' ? 0.75 : 1.0;
+    if (upgrade === 'tower' && isl.powerId === 'cheap_cannon') discount *= 0.7;
+    if (upgrade === 'port' && isl.powerId === 'free_shipyard') discount *= 0.75;
     const rawCost = UPGRADE_COSTS[upgrade];
     const cost: Resources = {
       wood: Math.round(rawCost.wood * discount),
@@ -856,7 +1034,8 @@ export class GameRoom {
     let labelHe: string = HE_STRINGS.UPGRADE_PORT;
     if (upgrade === 'wall') {
       isl.upgrades.wallLevel += 1;
-      isl.maxWallHp = isl.upgrades.wallLevel === 2 ? 180 : 100;
+      const baseWall = isl.upgrades.wallLevel === 2 ? 180 : 100;
+      isl.maxWallHp = isl.powerId === 'storm_shield' ? Math.round(baseWall * 1.35) : baseWall;
       isl.wallHp = isl.maxWallHp;
       labelHe = HE_STRINGS.UPGRADE_WALL;
     } else if (upgrade === 'tower') {
@@ -1304,6 +1483,12 @@ export class GameRoom {
       if (this.kraken.timer <= 0) this.kraken.active = false;
     }
 
+    for (const isl of this.islands) {
+      if (isl.beaconTimer > 0) {
+        isl.beaconTimer = Math.max(0, isl.beaconTimer - dt);
+      }
+    }
+
     // Active Captain Turn Timer (during PLAYING)
     if (this.phase === 'PLAYING') {
       this.turnTimer -= dt;
@@ -1613,7 +1798,12 @@ export class GameRoom {
       if (!p.isBot || p.id !== this.turnPlayerId) continue;
       p.botDecisionTimer -= dt;
       if (p.botDecisionTimer > 0) continue;
-      p.botDecisionTimer = 2.0 + Math.random() * 1.2;
+      p.botDecisionTimer = 1.8 + Math.random() * 1.0;
+
+      if (this.turnStep === 'ROLL_DICE') {
+        this.executeRollDice(p);
+        continue;
+      }
 
       const ship = this.ships.get(p.id);
       if (!ship || ship.sinking) continue;
@@ -1867,9 +2057,11 @@ export class GameRoom {
       cycleTimer: Math.max(0, this.cycleTimer),
       cycleNumber: this.cycleNumber,
       turnPlayerId: this.turnPlayerId,
+      turnStep: this.turnStep,
       turnTimer: Math.max(0, this.turnTimer),
       turnNumber: this.turnNumber,
       turnActions: { ...this.turnActions },
+      lastDiceRoll: this.lastDiceRoll,
       duskFactor: this.duskFactor,
       wind: this.wind,
       expansions: { ...this.expansions },

@@ -111,6 +111,21 @@ export interface IslandUpgrades {
   portLevel: number; // 0..2 (נמל ומנסרה)
 }
 
+export type IslandPowerId =
+  | 'cheap_cannon'
+  | 'swift_wind'
+  | 'free_shipyard'
+  | 'sea_customs'
+  | 'storm_shield'
+  | 'mystery_card';
+
+export interface IslandPowerDef {
+  id: IslandPowerId;
+  nameHe: string;
+  descHe: string;
+  icon: string;
+}
+
 export interface IslandState {
   id: string;
   name: string;
@@ -118,6 +133,9 @@ export interface IslandState {
   z: number;
   radius: number;
   resourceType: ResourceType;
+  diceToken: number;
+  powerId: IslandPowerId;
+  beaconTimer: number;
   ownerId: string | null;
   ownerName: string | null;
   ownerColor: string | null;
@@ -254,6 +272,16 @@ export interface FloatingTextEvent {
   isCrit?: boolean;
 }
 
+export type TurnStep = 'ROLL_DICE' | 'CAPTAIN_ACTIONS';
+
+export interface DiceRollState {
+  d1: number;
+  d2: number;
+  total: number;
+  rolledBy: string;
+  timestamp: number;
+}
+
 export interface TurnActionsState {
   moved: boolean;
   builtOrTraded: boolean;
@@ -269,9 +297,11 @@ export interface RoomSnapshot {
   cycleTimer: number; // counts down 60 -> 0
   cycleNumber: number;
   turnPlayerId: string | null;
+  turnStep: TurnStep;
   turnTimer: number; // counts down TURN_DURATION_SEC -> 0
   turnNumber: number;
   turnActions: TurnActionsState;
+  lastDiceRoll: DiceRollState | null;
   duskFactor: number; // 0..1
   wind: WindState;
   expansions: RoomExpansions;

@@ -107,6 +107,9 @@ io.on('connection', (socket) => {
   socket.on('admin:set_expansions', (patch) =>
     withRoom((room, isTv) => room.setExpansions(socket.id, patch, isTv))
   );
+  socket.on('admin:randomize_map', () =>
+    withRoom((room, isTv) => room.randomizeMap(socket.id, isTv))
+  );
   socket.on('admin:start_match', () =>
     withRoom((room, isTv) => room.startMatch(socket.id, isTv))
   );
@@ -119,6 +122,7 @@ io.on('connection', (socket) => {
   socket.on('admin:add_bot', () =>
     withRoom((room) => room.addBotPlayer(socket.id))
   );
+  socket.on('turn:roll_dice', () => withRoom((room) => room.rollDice(socket.id)));
   socket.on('turn:end', () => withRoom((room) => room.endTurn(socket.id)));
 
   socket.on('ship:set_waypoint', (wp) => withRoom((room) => room.setWaypoint(socket.id, wp)));

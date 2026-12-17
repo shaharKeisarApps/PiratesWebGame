@@ -4,6 +4,7 @@ import {
   CAPTAIN_LIST,
   CHAOS_CARDS,
   HE_STRINGS,
+  ISLAND_POWERS,
   PlayerPrivateState,
   RESOURCE_LABELS_HE,
   Resources,
@@ -29,6 +30,7 @@ import {
   Compass,
   Crosshair,
   Crown,
+  Dices,
   Flame,
   Hammer,
   Handshake,
@@ -37,6 +39,7 @@ import {
   Play,
   RotateCcw,
   Shield,
+  Shuffle,
   SkipForward,
   Skull,
   Sparkles,
@@ -263,7 +266,11 @@ export const PlayControllerView: React.FC = () => {
   const activeTurnPlayer = snapshot.players.find((p) => p.id === snapshot.turnPlayerId) ?? null;
   const isMyTurn = snapshot.turnPlayerId === me.id;
   const canAct =
-    snapshot.phase === 'LOBBY' || (snapshot.phase === 'PLAYING' && isMyTurn && !snapshot.paused);
+    snapshot.phase === 'LOBBY' ||
+    (snapshot.phase === 'PLAYING' &&
+      isMyTurn &&
+      !snapshot.paused &&
+      snapshot.turnStep === 'CAPTAIN_ACTIONS');
 
   return (
     <div
@@ -366,7 +373,7 @@ export const PlayControllerView: React.FC = () => {
         </div>
       )}
 
-      {/* Turn Status & 3-Step Checklist Banner */}
+      {/* Turn Status & 2-Step Flow Banner */}
       {snapshot.phase === 'PLAYING' && !snapshot.paused && activeTurnPlayer && (
         <div
           className={`shrink-0 border-b px-3 py-2 ${
@@ -376,45 +383,71 @@ export const PlayControllerView: React.FC = () => {
           }`}
         >
           {isMyTurn ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-black text-emerald-300">
-                  🌟 תורך עכשיו! ({Math.ceil(snapshot.turnTimer)}ש׳)
+            snapshot.turnStep === 'ROLL_DICE' ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-black text-amber-300">
+                  <span>🌟 תורך! שלב 1: הטלת קוביות ({Math.ceil(snapshot.turnTimer)}ש׳)</span>
                 </div>
                 <button
                   onClick={() => {
-                    pulseHaptics(35);
-                    socketRef.current?.emit('turn:end');
+                    pulseHaptics([60, 30, 90]);
+                    socketRef.current?.emit('turn:roll_dice');
                   }}
-                  className="flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 active:scale-95 cursor-pointer"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 py-2.5 text-sm font-black text-slate-950 shadow-lg active:scale-95 cursor-pointer animate-pulse"
                 >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  סיים תור
+                  <Dices className="w-5 h-5" />
+                  הטל 2 קוביות (2d6)!
                 </button>
               </div>
-              <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
-                {(
-                  [
-                    ['1. הפלג במכ״ם', snapshot.turnActions.moved],
-                    ['2. בנה/סחור', snapshot.turnActions.builtOrTraded],
-                    ['3. ירה תותחים', snapshot.turnActions.fired],
-                  ] as const
-                ).map(([label, done]) => (
-                  <span
-                    key={label}
-                    className={`flex items-center gap-1 ${done ? 'text-emerald-300' : 'text-slate-300'}`}
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-emerald-300">
+                    <span>🌟 שלב 2: פעולות קפטן ({Math.ceil(snapshot.turnTimer)}ש׳)</span>
+                    {snapshot.lastDiceRoll && (
+                      <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">
+                        🎲 {snapshot.lastDiceRoll.d1}+{snapshot.lastDiceRoll.d2}={snapshot.lastDiceRoll.total}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => {
+                      pulseHaptics(35);
+                      socketRef.current?.emit('turn:end');
+                    }}
+                    className="flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 active:scale-95 cursor-pointer"
                   >
-                    {done ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-2.5 h-2.5 opacity-60" />}
-                    {label}
-                  </span>
-                ))}
+                    <SkipForward className="w-3.5 h-3.5" />
+                    סיים תור
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+                  {(
+                    [
+                      ['1. הפלג במכ״ם', snapshot.turnActions.moved],
+                      ['2. בנה/סחור', snapshot.turnActions.builtOrTraded],
+                      ['3. ירה תותחים', snapshot.turnActions.fired],
+                    ] as const
+                  ).map(([label, done]) => (
+                    <span
+                      key={label}
+                      className={`flex items-center gap-1 ${done ? 'text-emerald-300' : 'text-slate-300'}`}
+                    >
+                      {done ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-2.5 h-2.5 opacity-60" />}
+                      {label}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
+            )
           ) : (
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-slate-200">
                 ⏳ תורו של{' '}
                 <span className="font-black text-amber-300">{activeTurnPlayer.name}</span>
+                <span className="text-[10px] text-cyan-300 mr-1.5">
+                  ({snapshot.turnStep === 'ROLL_DICE' ? 'מטיל קוביות' : 'פעולות'})
+                </span>
               </span>
               <span className="font-mono text-[11px] font-bold text-cyan-300">
                 {Math.ceil(snapshot.turnTimer)}ש׳
@@ -514,6 +547,13 @@ export const PlayControllerView: React.FC = () => {
                     <Bot className="w-4 h-4" />
                     +בוט
                   </button>
+                  <button
+                    onClick={() => socketRef.current?.emit('admin:randomize_map')}
+                    className="flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-950/60 px-2.5 py-2.5 text-xs font-bold text-amber-200 cursor-pointer"
+                    title="הגרל מפה מחדש"
+                  >
+                    <Shuffle className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             )}
@@ -573,6 +613,16 @@ export const PlayControllerView: React.FC = () => {
                 {/* Islands */}
                 {snapshot.islands.map((isl) => (
                   <g key={isl.id}>
+                    {isl.beaconTimer > 0 && (
+                      <circle
+                        cx={isl.x}
+                        cy={isl.z}
+                        r={isl.radius + 7}
+                        fill="none"
+                        stroke="#fbbf24"
+                        strokeWidth={2.5}
+                      />
+                    )}
                     {isl.blockadedBy && (
                       <circle
                         cx={isl.x}
@@ -589,10 +639,21 @@ export const PlayControllerView: React.FC = () => {
                       cy={isl.z}
                       r={isl.radius}
                       fill={isl.ownerColor ?? '#64748b'}
-                      fillOpacity={0.78}
-                      stroke="#ebd294"
+                      fillOpacity={0.82}
+                      stroke={isl.beaconTimer > 0 ? '#fde047' : '#ebd294'}
                       strokeWidth={isl.upgrades.wallLevel > 0 ? 3 : 1.5}
                     />
+                    <text
+                      x={isl.x}
+                      y={isl.z + 3}
+                      textAnchor="middle"
+                      fontSize="8.5"
+                      fontWeight="900"
+                      fill="#fff7d6"
+                      style={{ pointerEvents: 'none' }}
+                    >
+                      {isl.diceToken}
+                    </text>
                   </g>
                 ))}
 
@@ -713,16 +774,23 @@ export const PlayControllerView: React.FC = () => {
                 עדיין אין לך איים! הפלג ליד אי פנוי במכ״ם כדי לכבוש אותו ולבנות חומות ומגדלי תותחים.
               </div>
             ) : (
-              myIslands.map((isl) => (
+              myIslands.map((isl) => {
+                const pwr = ISLAND_POWERS[isl.powerId];
+                return (
                 <div
                   key={isl.id}
                   className="rounded-2xl border border-emerald-400/30 bg-slate-900/85 p-3.5 space-y-2.5"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="font-black text-sm text-white">{isl.name}</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-black text-sm text-white">
+                      {isl.name} <span className="text-amber-300 font-mono text-xs">(🎲 {isl.diceToken})</span>
+                    </div>
                     <span className="rounded-lg bg-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-300">
                       משאב: {RESOURCE_LABELS_HE[isl.resourceType]}
                     </span>
+                  </div>
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    <span className="font-black">{pwr.icon} {pwr.nameHe}:</span> {pwr.descHe}
                   </div>
 
                   <div className="grid grid-cols-3 gap-1.5">
@@ -758,7 +826,8 @@ export const PlayControllerView: React.FC = () => {
                     })}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

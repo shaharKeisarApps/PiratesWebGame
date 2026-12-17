@@ -15,7 +15,8 @@ type AudioCue =
   | 'kraken'
   | 'card'
   | 'victory'
-  | 'bullet_time';
+  | 'bullet_time'
+  | 'dice';
 
 class ProceduralSoundEngine {
   private ctx: AudioContext | null = null;
@@ -131,6 +132,11 @@ class ProceduralSoundEngine {
         break;
       case 'bullet_time':
         this.zzfx(0.38, 340, 0.02, 0.25, 0.55, 'sawtooth', -270, 0.2);
+        break;
+      case 'dice':
+        this.zzfx(0.28, 320, 0.004, 0.03, 0.08, 'square', -120, 0.65);
+        setTimeout(() => this.zzfx(0.25, 420, 0.004, 0.03, 0.09, 'square', -150, 0.65), 65);
+        setTimeout(() => this.zzfx(0.22, 260, 0.004, 0.02, 0.08, 'triangle', 60, 0.35), 130);
         break;
       case 'victory': {
         const notes = [523, 659, 784, 1046];

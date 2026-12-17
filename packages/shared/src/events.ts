@@ -25,6 +25,7 @@ export interface ServerToClientEvents {
       | 'card'
       | 'victory'
       | 'bullet_time'
+      | 'dice'
   ) => void;
   'room:error': (messageHe: string) => void;
 }
@@ -50,12 +51,14 @@ export interface ClientToServerEvents {
 
   // Admin controls (available to Room Creator/Admin on phone or TV fallback)
   'admin:set_expansions': (payload: Partial<RoomExpansions>) => void;
+  'admin:randomize_map': () => void;
   'admin:start_match': () => void;
   'admin:reset_room': () => void;
   'admin:toggle_pause': () => void;
   'admin:add_bot': () => void; // Optional helper for testing or filling seats
 
   // Turn control
+  'turn:roll_dice': () => void;
   'turn:end': () => void;
 
   // Real-time Sailing & Combat
