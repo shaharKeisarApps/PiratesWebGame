@@ -10,6 +10,7 @@ import {
   Resources,
   ResourceType,
   RoomSnapshot,
+  TITLE_LABELS_HE,
   UPGRADE_COSTS,
   VICTORY_INFAMY,
   WIN_CONDITIONS_HE,
@@ -35,20 +36,23 @@ import {
   Hammer,
   Handshake,
   HelpCircle,
+  Monitor,
   Pause,
   Play,
   RotateCcw,
+  ScrollText,
   Shield,
   Shuffle,
   SkipForward,
   Skull,
   Sparkles,
+  Trophy,
   Wind,
   X,
   Zap,
 } from 'lucide-react';
 
-type TabKey = 'nav' | 'build' | 'trade' | 'cards';
+type TabKey = 'nav' | 'build' | 'trade' | 'cards' | 'board';
 
 function pulseHaptics(pattern: number | number[]) {
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -459,22 +463,36 @@ export const PlayControllerView: React.FC = () => {
 
       {/* Bullet-Time Urgent Interrupt Banner */}
       {isBulletTime && snapshot.interrupt && (
-        <div className="shrink-0 bg-gradient-to-l from-red-900 via-amber-800 to-red-900 px-3 py-2 border-b border-amber-400/60 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Zap className="w-5 h-5 text-amber-300 animate-bounce shrink-0" />
-            <div className="min-w-0">
-              <div className="text-xs font-black text-amber-200 truncate">
-                {snapshot.interrupt.headlineHe} ({snapshot.interrupt.timeRemaining.toFixed(1)}s)
+        <div className="shrink-0 bg-gradient-to-l from-red-900 via-amber-800 to-red-900 px-3 py-2 border-b border-amber-400/60 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Zap className="w-5 h-5 text-amber-300 animate-bounce shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-black text-amber-200 truncate">
+                  {snapshot.interrupt.headlineHe} ({snapshot.interrupt.timeRemaining.toFixed(1)}s)
+                </div>
+                <div className="text-[11px] text-white/90 truncate">{snapshot.interrupt.subtitleHe}</div>
               </div>
-              <div className="text-[11px] text-white/90 truncate">{snapshot.interrupt.subtitleHe}</div>
             </div>
+            <button
+              onClick={() => socketRef.current?.emit('interrupt:pass')}
+              className="shrink-0 rounded-xl bg-slate-950/80 border border-white/25 px-3 py-1.5 text-xs font-bold text-white active:scale-95 cursor-pointer"
+            >
+              המשך
+            </button>
           </div>
-          <button
-            onClick={() => socketRef.current?.emit('interrupt:pass')}
-            className="shrink-0 rounded-xl bg-slate-950/80 border border-white/25 px-3 py-1.5 text-xs font-bold text-white active:scale-95 cursor-pointer"
-          >
-            המשך
-          </button>
+          {snapshot.interrupt.stack.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {snapshot.interrupt.stack.map((entry, idx) => (
+                <span
+                  key={entry.id}
+                  className="rounded-lg bg-slate-950/80 border border-amber-400/40 px-2 py-0.5 text-[10px] font-bold text-amber-100"
+                >
+                  #{idx + 1} {entry.playerName}: {CHAOS_CARDS[entry.cardId].nameHe}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -611,51 +629,82 @@ export const PlayControllerView: React.FC = () => {
                 <circle cx={0} cy={0} r={WORLD_RADIUS * 0.7} fill="none" stroke="rgba(34,211,238,0.16)" strokeWidth={1.2} />
 
                 {/* Islands */}
-                {snapshot.islands.map((isl) => (
-                  <g key={isl.id}>
-                    {isl.beaconTimer > 0 && (
+                {snapshot.islands.map((isl) => {
+                  const resIcon =
+                    isl.resourceType === 'gold'
+                      ? '🪙'
+                      : isl.resourceType === 'wood'
+                        ? '🪵'
+                        : isl.resourceType === 'iron'
+                          ? '⚙️'
+                          : '🥃';
+                  return (
+                    <g key={isl.id}>
+                      {isl.beaconTimer > 0 && (
+                        <circle
+                          cx={isl.x}
+                          cy={isl.z}
+                          r={isl.radius + 7}
+                          fill="none"
+                          stroke="#fbbf24"
+                          strokeWidth={2.5}
+                        />
+                      )}
+                      {isl.blockadedBy && (
+                        <circle
+                          cx={isl.x}
+                          cy={isl.z}
+                          r={isl.radius + 5}
+                          fill="none"
+                          stroke="#ef4444"
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                        />
+                      )}
                       <circle
                         cx={isl.x}
                         cy={isl.z}
-                        r={isl.radius + 7}
-                        fill="none"
-                        stroke="#fbbf24"
-                        strokeWidth={2.5}
+                        r={isl.radius}
+                        fill={isl.ownerColor ?? '#64748b'}
+                        fillOpacity={0.84}
+                        stroke={isl.beaconTimer > 0 ? '#fde047' : '#ebd294'}
+                        strokeWidth={isl.upgrades.wallLevel > 0 ? 3 : 1.5}
                       />
-                    )}
-                    {isl.blockadedBy && (
-                      <circle
-                        cx={isl.x}
-                        cy={isl.z}
-                        r={isl.radius + 5}
-                        fill="none"
-                        stroke="#ef4444"
-                        strokeWidth={2}
-                        strokeDasharray="4 3"
-                      />
-                    )}
-                    <circle
-                      cx={isl.x}
-                      cy={isl.z}
-                      r={isl.radius}
-                      fill={isl.ownerColor ?? '#64748b'}
-                      fillOpacity={0.82}
-                      stroke={isl.beaconTimer > 0 ? '#fde047' : '#ebd294'}
-                      strokeWidth={isl.upgrades.wallLevel > 0 ? 3 : 1.5}
-                    />
-                    <text
-                      x={isl.x}
-                      y={isl.z + 3}
-                      textAnchor="middle"
-                      fontSize="8.5"
-                      fontWeight="900"
-                      fill="#fff7d6"
-                      style={{ pointerEvents: 'none' }}
-                    >
-                      {isl.diceToken}
+                      <text
+                        x={isl.x}
+                        y={isl.z + 2.5}
+                        textAnchor="middle"
+                        fontSize="7.5"
+                        fontWeight="900"
+                        fill="#fff7d6"
+                        style={{ pointerEvents: 'none' }}
+                      >
+                        {resIcon}{isl.diceToken}
+                      </text>
+                      <text
+                        x={isl.x}
+                        y={isl.z + isl.radius + 7.5}
+                        textAnchor="middle"
+                        fontSize="5.8"
+                        fontWeight="700"
+                        fill="#e2e8f0"
+                        style={{ pointerEvents: 'none' }}
+                      >
+                        {isl.name}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* Active Kraken Marker */}
+                {snapshot.kraken.active && (
+                  <g transform={`translate(${snapshot.kraken.x}, ${snapshot.kraken.z})`}>
+                    <circle r={12} fill="rgba(217,70,239,0.22)" stroke="#e879f9" strokeWidth={2} strokeDasharray="3 2" />
+                    <text y={3.5} textAnchor="middle" fontSize="11" style={{ pointerEvents: 'none' }}>
+                      🐙
                     </text>
                   </g>
-                ))}
+                )}
 
                 {/* Loot Crates */}
                 {snapshot.lootCrates.map((cr) => (
@@ -703,6 +752,16 @@ export const PlayControllerView: React.FC = () => {
                         stroke={isMe ? '#ffffff' : '#0f172a'}
                         strokeWidth={isMe ? 2.2 : 1.2}
                       />
+                      <text
+                        y={-7.5}
+                        textAnchor="middle"
+                        fontSize="5.2"
+                        fontWeight="800"
+                        fill={isMe ? '#fef08a' : '#cbd5e1'}
+                        style={{ pointerEvents: 'none' }}
+                      >
+                        {isMe ? 'אתה' : s.name.split(' ')[0]}
+                      </text>
                     </g>
                   );
                 })}
@@ -763,6 +822,17 @@ export const PlayControllerView: React.FC = () => {
                 ירי דופן
               </button>
             </div>
+
+            {/* Compact Live Log Ticker for Phone-Only Play */}
+            {snapshot.logs.length > 0 && (
+              <div className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 space-y-1">
+                {snapshot.logs.slice(0, 2).map((l) => (
+                  <div key={l.id} className="text-[11px] text-slate-200 truncate">
+                    • {l.textHe}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1006,26 +1076,190 @@ export const PlayControllerView: React.FC = () => {
           </div>
         )}
 
-        {/* Victory Reset for Admin */}
-        {snapshot.phase === 'VICTORY' && me.isAdmin && (
-          <button
-            onClick={() => socketRef.current?.emit('admin:reset_room')}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3 text-sm font-black text-slate-950 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-            התחל משחק חדש מהנייד
-          </button>
+        {/* === TAB 5: STANDALONE BOARD, STANDINGS, TITLES & LIVE LOG === */}
+        {activeTab === 'board' && (
+          <div className="space-y-3">
+            {/* Leaderboard */}
+            <div className="rounded-2xl border border-amber-400/35 bg-slate-900/85 p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs font-black text-amber-300">
+                <span className="flex items-center gap-1.5">
+                  <Trophy className="w-4 h-4" />
+                  טבלת התהילה (יעד: {VICTORY_INFAMY})
+                </span>
+                <span className="text-[11px] text-cyan-300">
+                  סבב #{snapshot.cycleNumber} • תור #{snapshot.turnNumber}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {[...snapshot.players]
+                  .sort((a, b) => b.infamy - a.infamy)
+                  .map((p) => {
+                    const ship = snapshot.ships.find((s) => s.playerId === p.id);
+                    const isTurn = snapshot.phase === 'PLAYING' && snapshot.turnPlayerId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`rounded-xl border px-3 py-2 text-xs ${
+                          isTurn
+                            ? 'border-amber-400/70 bg-amber-950/40'
+                            : 'border-white/10 bg-slate-950/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0"
+                              style={{ backgroundColor: p.factionColor }}
+                            />
+                            <span className="font-bold text-white truncate">{p.name}</span>
+                            {isTurn && (
+                              <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
+                                תור פעיל
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-black text-amber-300">
+                            🏆 {p.infamy}/{VICTORY_INFAMY}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
+                          <span>🏝️ {p.islandsOwned} • 🏰 {p.upgradesBuilt} • ⚔️ {p.kills}</span>
+                          <span>❤️ {Math.round(ship?.hp ?? 0)}/{ship?.maxHp ?? 100}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Dynamic Titles */}
+            <div className="rounded-2xl border border-white/15 bg-slate-900/85 p-3.5 space-y-1.5">
+              <div className="text-xs font-black text-cyan-300">תארים דינמיים (+2 תהילה)</div>
+              {(
+                [
+                  ['terrorOfTheSeas', TITLE_LABELS_HE.terrorOfTheSeas.name],
+                  ['rulerOfArchipelago', TITLE_LABELS_HE.rulerOfArchipelago.name],
+                  ['masterBuilder', TITLE_LABELS_HE.masterBuilder.name],
+                ] as const
+              ).map(([key, label]) => {
+                const holder = snapshot.players.find((pl) => pl.id === snapshot.titles[key]);
+                return (
+                  <div key={key} className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300">{label}</span>
+                    <span className="font-bold text-amber-300">{holder ? holder.name : 'פנוי'}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* All Islands Overview */}
+            <div className="rounded-2xl border border-emerald-400/25 bg-slate-900/85 p-3.5 space-y-2">
+              <div className="text-xs font-black text-emerald-300">איי הארכיפלג (קוביות וכוחות)</div>
+              <div className="space-y-1.5">
+                {snapshot.islands.map((isl) => {
+                  const pwr = ISLAND_POWERS[isl.powerId];
+                  return (
+                    <div
+                      key={isl.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-950/75 px-2.5 py-1.5 text-[11px] border border-white/10"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">
+                          {pwr.icon} {isl.name}{' '}
+                          <span className="text-amber-300 font-mono">(🎲 {isl.diceToken})</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {RESOURCE_LABELS_HE[isl.resourceType]} • {pwr.nameHe}
+                        </div>
+                      </div>
+                      <span
+                        className="shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor: isl.ownerColor ? `${isl.ownerColor}33` : 'rgba(100,116,139,0.25)',
+                          color: isl.ownerColor ? '#fef08a' : '#cbd5e1',
+                        }}
+                      >
+                        {isl.ownerName ?? 'פנוי'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Live Captain's Log */}
+            <div className="rounded-2xl border border-white/15 bg-slate-900/85 p-3.5 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                <ScrollText className="w-4 h-4" />
+                יומן הקפטן החי
+              </div>
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {snapshot.logs.slice(0, 10).map((l) => (
+                  <div key={l.id} className="text-[11px] text-slate-200 leading-snug">
+                    • {l.textHe}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Optional TV Link */}
+            <a
+              href={`/tv?room=${snapshot.roomCode}`}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-400/35 bg-cyan-950/50 py-2.5 text-xs font-bold text-cyan-200"
+            >
+              <Monitor className="w-4 h-4" />
+              פתח תצוגת טלוויזיה (3D) בדפדפן
+            </a>
+          </div>
+        )}
+
+        {/* Full Victory Screen for All Players */}
+        {snapshot.phase === 'VICTORY' && (
+          <div className="rounded-3xl border-2 border-amber-400 bg-slate-950/95 p-5 text-center space-y-3 shadow-2xl">
+            <Trophy className="w-12 h-12 text-amber-400 mx-auto animate-bounce" />
+            <div className="text-xs font-bold text-cyan-300">שליט הארכיפלג החדש!</div>
+            <div className="text-2xl font-black text-amber-200">
+              {snapshot.players.find((p) => p.id === snapshot.winnerId)?.name ?? 'מנצח'}
+            </div>
+            <div className="space-y-1 text-right">
+              {[...snapshot.players]
+                .sort((a, b) => b.infamy - a.infamy)
+                .map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-1.5 text-xs"
+                  >
+                    <span className="font-bold text-white">
+                      #{idx + 1} {p.name}
+                    </span>
+                    <span className="font-black text-amber-300">🏆 {p.infamy}</span>
+                  </div>
+                ))}
+            </div>
+            {me.isAdmin && (
+              <button
+                onClick={() => socketRef.current?.emit('admin:reset_room')}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3 text-sm font-black text-slate-950 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                התחל משחק חדש מהנייד
+              </button>
+            )}
+          </div>
         )}
       </main>
 
-      {/* Bottom 4-Tab Mobile Navigation Drawer */}
-      <nav className="shrink-0 grid grid-cols-4 border-t border-white/15 bg-slate-950/95 px-1 py-1.5">
+      {/* Bottom 5-Tab Mobile Navigation Drawer */}
+      <nav className="shrink-0 grid grid-cols-5 border-t border-white/15 bg-slate-950/95 px-1 py-1.5">
         {(
           [
             ['nav', 'ניווט וקרב', Compass],
-            ['build', 'בנייה ושדרוג', Hammer],
+            ['build', 'בנייה', Hammer],
             ['trade', 'טורטוגה', Handshake],
             ['cards', `כאוס (${privateState?.hand.length ?? 0})`, Sparkles],
+            ['board', 'לוח ויומן', Trophy],
           ] as const
         ).map(([key, label, Icon]) => {
           const active = activeTab === key;
@@ -1034,7 +1268,7 @@ export const PlayControllerView: React.FC = () => {
             <button
               key={key}
               onClick={() => setActiveTab(key)}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-bold transition cursor-pointer ${
                 highlightInterrupt
                   ? 'bg-amber-500 text-slate-950 animate-pulse'
                   : active
