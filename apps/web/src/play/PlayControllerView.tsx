@@ -574,7 +574,12 @@ export const PlayControllerView: React.FC = () => {
                             : 'border-white/10 bg-slate-950/70 text-slate-300'
                         }`}
                       >
-                        <div className="text-xs font-black">{cap.nameHe}</div>
+                        <div className="relative h-28 overflow-hidden rounded-lg bg-gradient-to-b from-[#2a3b4a] to-[#0d1520]">
+                          <img src={`/art/captain_${cap.id}.png`} alt="" loading="lazy" className="absolute inset-x-0 bottom-0 mx-auto h-full object-contain object-bottom" />
+                          {selected && <span className="absolute top-1 left-1 rounded-full bg-amber-400 px-1.5 text-[10px] font-black text-slate-950">✓ נבחר</span>}
+                        </div>
+                        <div className="mt-1 font-display text-sm font-black text-amber-100">{cap.nameHe}</div>
+                        <div className="text-[10px] italic text-amber-300/80">{cap.titleHe}</div>
                         <div className="text-[10px] opacity-80 leading-tight mt-0.5">{cap.perkHe}</div>
                       </button>
                     );

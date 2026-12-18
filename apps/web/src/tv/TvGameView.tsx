@@ -459,7 +459,8 @@ export const TvGameView: React.FC = () => {
                       )}
                     </div>
                     {snapshot.expansions.captainsEnabled && p.captainId && (
-                      <span className="text-[11px] font-bold text-purple-300">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-purple-300">
+                        <img src={`/art/captain_${p.captainId}.png`} alt="" className="h-8 w-6 rounded object-cover object-top bg-slate-800" />
                         {CAPTAINS[p.captainId].nameHe}
                       </span>
                     )}
