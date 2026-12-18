@@ -1024,17 +1024,28 @@ export const PlayControllerView: React.FC = () => {
                         animate={{ y: 0, opacity: 1, scale: 1 }}
                         exit={{ y: -30, opacity: 0, scale: 0.85 }}
                         transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                        className="rounded-2xl border-2 bg-slate-950/90 p-3.5 shadow-xl"
-                        style={{ borderColor: card.accentColor }}
+                        className="overflow-hidden rounded-xl border-[3px] shadow-xl"
+                        style={{ borderColor: card.accentColor, background: 'linear-gradient(to bottom,#f6e7bf,#d9bd7e)' }}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-base font-black text-white flex items-center gap-1.5">
-                              {card.isExpansion && <Skull className="w-4 h-4 text-fuchsia-400" />}
+                        <div className="relative h-28 bg-gradient-to-b from-[#2a3b4a] to-[#0d1520]">
+                          <img
+                            src={`/art/card_${inst.cardId}.jpg`}
+                            alt=""
+                            loading="lazy"
+                            onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-1.5 pt-6">
+                            <div className="font-display text-base font-black text-amber-100 flex items-center gap-1.5">
+                              {card.isExpansion && <Skull className="w-4 h-4 text-fuchsia-300" />}
                               {card.nameHe}
                             </div>
-                            <p className="text-xs text-slate-200 mt-0.5">{card.descriptionHe}</p>
-                            <p className="text-[11px] text-amber-300/80 italic mt-1">{card.flavorHe}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-start justify-between gap-2 p-3 text-[#3b2a17]">
+                          <div>
+                            <p className="text-xs font-bold">{card.descriptionHe}</p>
+                            <p className="text-[11px] italic mt-1 text-[#6b4a22]">{card.flavorHe}</p>
                           </div>
                           <button
                             onClick={() => {
