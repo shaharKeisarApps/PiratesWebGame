@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { MenuBackdrop, GameLogo, PlankButton, ParchmentPanel, HowToPlayPanel } from '../ui/MainMenu';
 import {
   CAPTAIN_LIST,
   CHAOS_CARDS,
@@ -83,6 +84,7 @@ export const PlayControllerView: React.FC = () => {
   const [requestRes, setRequestRes] = useState<ResourceType>('gold');
   const [errorMsg, setErrorMsg] = useState('');
   const [showWinGuide, setShowWinGuide] = useState(false);
+  const [menuView, setMenuView] = useState<'home' | 'join' | 'help'>(initialRoom ? 'join' : 'home');
 
   useEffect(() => {
     const socket = createGameSocket();
@@ -192,77 +194,53 @@ export const PlayControllerView: React.FC = () => {
     socketRef.current?.emit('ship:set_waypoint', { x: wx, z: wz });
   };
 
-  // === JOIN / CREATE SCREEN ===
+  // === JOIN / CREATE SCREEN (adventure main menu) ===
   if (!joinedRoomCode || !snapshot || !me) {
     return (
-      <div
-        className="min-h-[100dvh] w-full bg-[radial-gradient(circle_at_top,#0f3b5c_0%,#051624_70%)] flex flex-col items-center justify-center p-5 text-[#f8f1dc]"
-        dir="rtl"
-      >
-        <div className="w-full max-w-sm rounded-3xl border border-amber-400/35 bg-slate-950/85 p-6 shadow-2xl backdrop-blur-xl">
-          <div className="flex items-center justify-center gap-2.5 mb-2">
-            <Anchor className="w-8 h-8 text-amber-400" />
-            <h1 className="font-display text-3xl font-black text-amber-100">
-              {HE_STRINGS.GAME_TITLE}
-            </h1>
-          </div>
-          <p className="text-center text-xs text-cyan-200/90 mb-5">
-            שלט ספינה לנייד • התחברו לטלוויזיה או פתחו חדר חדש כמנהלים
-          </p>
-
-          {errorMsg && (
-            <div className="mb-4 rounded-xl border border-red-400/40 bg-red-950/80 px-3 py-2 text-center text-xs font-bold text-red-200">
-              {errorMsg}
-            </div>
-          )}
-
-          <form onSubmit={handleJoinRoom} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-bold text-amber-200 mb-1">שם הקפטן שלך</label>
-              <input
-                value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                placeholder="למשל: קפטן שחור-זקן"
-                maxLength={18}
-                className="w-full rounded-2xl border border-white/15 bg-slate-900 px-4 py-3 text-base font-bold text-white outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-cyan-200 mb-1">קוד חדר מהטלוויזיה</label>
-              <input
-                value={roomCodeInput}
-                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                placeholder="ABCD"
-                maxLength={4}
-                dir="ltr"
-                className="w-full rounded-2xl border border-white/15 bg-slate-900 px-4 py-3 text-center font-mono text-2xl font-black tracking-[0.28em] text-amber-300 outline-none focus:border-cyan-400"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 py-3.5 text-base font-black text-slate-950 shadow-xl active:scale-95 transition cursor-pointer"
-            >
-              הצטרף לחדר והפלג!
-            </button>
-          </form>
-
-          <div className="my-4 flex items-center gap-2 text-xs text-slate-400">
-            <div className="h-px flex-1 bg-white/10" />
-            <span>או</span>
-            <div className="h-px flex-1 bg-white/10" />
-          </div>
-
-          <button
-            onClick={handleCreateRoom}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-400/40 bg-cyan-950/60 py-3 text-sm font-bold text-cyan-100 hover:bg-cyan-900/70 active:scale-95 transition cursor-pointer"
-          >
-            <Crown className="w-4 h-4 text-amber-300" />
-            צור חדר חדש (הפוך למנהל אוטומטי)
-          </button>
+      <MenuBackdrop compact>
+        <div className="flex w-full max-w-sm flex-col items-center gap-5 mt-24">
+          <GameLogo small />
+          <AnimatePresence mode="wait">
+            {menuView === 'home' && (
+              <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: 0.4 }} className="flex w-full flex-col gap-3 px-6">
+                {errorMsg && (
+                  <div className="rounded-lg border border-red-400/60 bg-red-950/85 px-3 py-2 text-center text-xs font-bold text-red-200">{errorMsg}</div>
+                )}
+                <PlankButton variant="gold" onClick={() => setMenuView('join')}>⚓ הצטרפו לצוות</PlankButton>
+                <PlankButton onClick={handleCreateRoom}>👑 פתחו חדר חדש</PlankButton>
+                <PlankButton onClick={() => setMenuView('help')}>📜 איך משחקים?</PlankButton>
+              </motion.div>
+            )}
+            {menuView === 'join' && (
+              <ParchmentPanel key="join" title="גיוס לצוות" className="w-full">
+                {errorMsg && (
+                  <div className="mb-3 rounded-md border border-red-700/60 bg-red-100 px-3 py-2 text-center text-xs font-bold text-red-800">{errorMsg}</div>
+                )}
+                <form onSubmit={handleJoinRoom} className="space-y-3">
+                  <div>
+                    <label>שם הקפטן שלך</label>
+                    <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} placeholder="למשל: קפטן שחור-זקן" maxLength={18} />
+                  </div>
+                  <div>
+                    <label>קוד החדר מהמסך</label>
+                    <input
+                      value={roomCodeInput}
+                      onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                      placeholder="ABCD"
+                      maxLength={4}
+                      dir="ltr"
+                      className="text-center font-mono text-2xl tracking-[0.28em]"
+                    />
+                  </div>
+                  <PlankButton type="submit" variant="gold" className="w-full">הפליגו!</PlankButton>
+                  <button type="button" onClick={() => setMenuView('home')} className="w-full text-center text-xs font-bold text-[#5b3a18] underline cursor-pointer">חזרה לתפריט</button>
+                </form>
+              </ParchmentPanel>
+            )}
+            {menuView === 'help' && <HowToPlayPanel key="help" onClose={() => setMenuView('home')} />}
+          </AnimatePresence>
         </div>
-      </div>
+      </MenuBackdrop>
     );
   }
 

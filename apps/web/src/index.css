@@ -41,3 +41,41 @@
     inset 0 -2px 8px rgba(0, 0, 0, 0.65),
     0 16px 40px rgba(0, 0, 0, 0.6);
 }
+
+/* ===== Adventure main menu ===== */
+.menu-root { font-family: 'Suez One', 'Frank Ruhl Libre', serif; color: #f8e9c4; }
+.menu-bg { background-size: cover; background-position: center; animation: menuKenBurns 38s ease-in-out infinite alternate; }
+@keyframes menuKenBurns { from { transform: scale(1.02) translateX(0); } to { transform: scale(1.14) translateX(-1.8%); } }
+.menu-vignette { background: radial-gradient(ellipse at 55% 45%, rgba(0,0,0,0) 20%, rgba(4,8,14,0.78) 100%), linear-gradient(to bottom, rgba(0,0,0,0.35), rgba(0,0,0,0) 30%, rgba(0,0,0,0.55)); }
+.menu-fog { position: absolute; left: -50%; width: 200%; height: 40%; opacity: 0.22; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(220,230,240,0.9) 0%, rgba(220,230,240,0) 65%); }
+.menu-fog-a { bottom: 8%; animation: fogDrift 45s linear infinite; }
+.menu-fog-b { bottom: 25%; opacity: 0.12; animation: fogDrift 70s linear infinite reverse; }
+@keyframes fogDrift { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+.menu-ember { position: absolute; bottom: -10px; border-radius: 9999px; background: #ffb347; box-shadow: 0 0 8px 2px rgba(255,160,60,0.8); opacity: 0; animation: emberRise linear infinite; }
+@keyframes emberRise { 0% { transform: translateY(0) translateX(0); opacity: 0; } 10% { opacity: 0.95; } 100% { transform: translateY(-85vh) translateX(40px); opacity: 0; } }
+.menu-captain { filter: drop-shadow(0 12px 28px rgba(0,0,0,0.85)); animation: captainIdle 5s ease-in-out infinite; transform-origin: bottom center; }
+@keyframes captainIdle { 0%,100% { transform: translateY(0) rotate(-0.4deg); } 50% { transform: translateY(-6px) rotate(0.6deg); } }
+.menu-waves { position: absolute; left: 0; right: 0; bottom: 0; height: 90px; pointer-events: none;
+  background: linear-gradient(to top, rgba(3,14,24,0.95), rgba(3,14,24,0)); }
+.menu-anchor-emblem { font-size: 2.2rem; filter: drop-shadow(0 0 14px rgba(255,190,80,0.8)); animation: captainIdle 4s ease-in-out infinite; }
+.menu-title { font-family: 'Rubik Dirt', 'Suez One', serif; line-height: 1.05; margin: 0;
+  background: linear-gradient(to bottom, #fff3c4 0%, #f2b84b 45%, #a8641a 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 0 #3a1d08) drop-shadow(0 10px 22px rgba(0,0,0,0.9)); letter-spacing: 0.02em; }
+.menu-subtitle { margin-top: 0.5rem; font-size: 0.95rem; letter-spacing: 0.12em; color: #e8d3a0; text-shadow: 0 2px 6px #000; }
+.menu-hint { font-size: 0.8rem; color: rgba(240,225,190,0.7); text-shadow: 0 2px 6px #000; font-family: 'Heebo', sans-serif; }
+.plank-btn { position: relative; width: 100%; padding: 0.95rem 1.5rem; font-family: 'Suez One', serif; font-size: 1.25rem; color: #f8e9c4; cursor: pointer;
+  background: repeating-linear-gradient(90deg, rgba(0,0,0,0.0) 0 38px, rgba(0,0,0,0.12) 38px 40px), linear-gradient(to bottom, #7a4a26, #4e2d15 55%, #3a210f);
+  border: 3px solid #1c0f06; border-radius: 10px; text-shadow: 0 2px 0 #1c0f06;
+  box-shadow: inset 0 2px 0 rgba(255,210,150,0.35), inset 0 -4px 0 rgba(0,0,0,0.4), 0 6px 0 #1c0f06, 0 12px 22px rgba(0,0,0,0.6); transition: transform .08s, box-shadow .08s, filter .15s; }
+.plank-btn:hover { filter: brightness(1.15); }
+.plank-btn:active { transform: translateY(5px); box-shadow: inset 0 2px 0 rgba(255,210,150,0.35), inset 0 -2px 0 rgba(0,0,0,0.4), 0 1px 0 #1c0f06, 0 4px 10px rgba(0,0,0,0.6); }
+.plank-gold { background: linear-gradient(to bottom, #f7cf6a, #d49a2a 55%, #a56d14); color: #2a1604; text-shadow: 0 1px 0 rgba(255,240,190,0.7); border-color: #4a2a07; }
+.plank-rivet { position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 9999px; background: radial-gradient(circle at 30% 30%, #f6dc9a, #8a6420); box-shadow: 0 1px 2px rgba(0,0,0,0.7); }
+.parchment { position: relative; padding: 1.4rem 1.4rem 1.2rem; border-radius: 6px; color: #3b2a17; font-family: 'Heebo', sans-serif;
+  background: radial-gradient(ellipse at top, #f6e7bf 0%, #e3c98c 70%, #c9a45e 100%);
+  border: 3px solid #5b3a18; box-shadow: inset 0 0 40px rgba(120,70,20,0.45), 0 18px 40px rgba(0,0,0,0.7); }
+.parchment-title { font-family: 'Suez One', serif; font-size: 1.6rem; text-align: center; margin: 0 0 0.8rem; color: #4a2a0a; }
+.parchment label { color: #5b3a18; font-weight: 700; font-size: 0.8rem; display: block; margin-bottom: 0.25rem; }
+.parchment input { width: 100%; border-radius: 6px; border: 2px solid #7a5428; background: rgba(255,248,226,0.85); padding: 0.65rem 0.8rem; color: #2e1d0a; font-weight: 700; outline: none; }
+.parchment input:focus { border-color: #b5651d; box-shadow: 0 0 0 3px rgba(181,101,29,0.3); }

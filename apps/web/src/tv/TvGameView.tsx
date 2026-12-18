@@ -17,6 +17,7 @@ import {
 import { ArchipelagoEngine, CameraMode } from './engine/ArchipelagoEngine';
 import { createGameSocket, GameSocket } from '../net/socket';
 import { soundEngine } from '../audio/zzfx';
+import { TvMainMenu } from '../ui/MainMenu';
 import {
   Anchor,
   CheckCircle2,
@@ -61,6 +62,9 @@ export const TvGameView: React.FC = () => {
   const [muted, setMuted] = useState(false);
   const [attachInput, setAttachInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [showMenu, setShowMenu] = useState(
+    () => !new URLSearchParams(window.location.search).get('room') && !sessionStorage.getItem('corsairs_tv_started')
+  );
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -175,6 +179,19 @@ export const TvGameView: React.FC = () => {
       dir="rtl"
       onClick={() => soundEngine.unlock()}
     >
+      <AnimatePresence>
+        {showMenu && (
+          <motion.div key="menu" exit={{ opacity: 0 }} transition={{ duration: 0.7 }} className="absolute inset-0 z-[200]">
+            <TvMainMenu
+              onStart={() => {
+                sessionStorage.setItem('corsairs_tv_started', '1');
+                setShowMenu(false);
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* 3D Three.js r187 WebGPU / TSL Viewport */}
       <div
         ref={mountRef}
