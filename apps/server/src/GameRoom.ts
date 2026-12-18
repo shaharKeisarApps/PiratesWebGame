@@ -1577,7 +1577,10 @@ export class GameRoom {
         continue;
       }
 
-      if (ship.anchored) {
+      // During a match, only the active captain's ship sails; everyone else holds position
+      const heldOffTurn =
+        this.phase === 'PLAYING' && this.turnPlayerId !== null && ship.playerId !== this.turnPlayerId;
+      if (ship.anchored || heldOffTurn) {
         ship.speed = Math.max(0, ship.speed - dt * 12);
         continue;
       }

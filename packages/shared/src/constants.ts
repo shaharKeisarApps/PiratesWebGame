@@ -1,5 +1,6 @@
 import { Resources, ResourceType } from './types.js';
 
+export const GAME_VERSION = 'v2.1 · תורות+קוביות';
 export const WORLD_RADIUS = 105;
 export const VICTORY_INFAMY = 12;
 export const TURN_DURATION_SEC = 90;

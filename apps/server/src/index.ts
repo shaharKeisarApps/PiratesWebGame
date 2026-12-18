@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import { ClientToServerEvents, ServerToClientEvents } from '@corsairs/shared';
+import { ClientToServerEvents, ServerToClientEvents, GAME_VERSION } from '@corsairs/shared';
 import { detectJoinUrlBase, generateRoomCode } from './network.js';
 import { GameRoom } from './GameRoom.js';
 
@@ -25,7 +25,7 @@ const socketRoomMap = new Map<string, { roomCode: string; isTv: boolean }>();
 const joinUrlBase = detectJoinUrlBase(WEB_PORT);
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, activeRooms: rooms.size, joinUrlBase });
+  res.json({ ok: true, version: GAME_VERSION, activeRooms: rooms.size, joinUrlBase });
 });
 
 // In production, serve the built Vite frontend from apps/web/dist on the same port!
